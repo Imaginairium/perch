@@ -55,7 +55,7 @@ final class PerchUITests: XCTestCase {
         need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 20)
         sleep(1)
         shot("05-photos-after")
-        app.buttons["photo"].element(boundBy: 1).tap()
+        app.buttons.matching(identifier: "photo").element(boundBy: 1).tap()
         need(app.buttons["Copy link"])
         sleep(2)
         shot("06-viewer")
