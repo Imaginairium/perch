@@ -23,6 +23,12 @@ If you use a Cloudflare Tunnel, check its upload size limit. It can be lower tha
 **Settings → Discord** switches between a full embed and just the picture. Right-click a file
 to change only that one. Discord remembers a link for about 30 minutes, so test with a new upload.
 
+Discord gives up on slow or very big files, and it only plays some kinds of video. So Perch makes a
+lighter copy for Discord when a file needs one, and keeps your original untouched. Videos become an
+MP4 that starts right away and stays under 45 MB. Videos longer than about 12 minutes that Discord
+can't play as they are will show only a picture. The copies are in `data/converted` and are made
+again if you delete them. Give a long clip a minute or two after uploading before you share it.
+
 ## Locking a file
 
 Right-click a file and choose **Lock with a password**. The page, the file, its preview and its
@@ -34,7 +40,9 @@ visitor already saved can't be taken back, so lock a file before you share it.
 - Everything is in the `data` folder. Copy that folder to back up or move the site.
 - To update, press **Update** in Dockge. Your `data` folder stays as it is. When an update changes the
   database, it first saves a copy as `data/perch-before-upgrade-….db`.
-- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.2.0`.
+- Settings are kept only when you press **Save**. Until then you see a preview. The view buttons and sorting on
+  the Files page, and “Use as background”, save right away.
+- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.3.0`.
 - To build it yourself instead of downloading it, use `compose.build.yaml`.
 - Files are stored and served exactly as you sent them, including any location info in phone photos.
 - Deleted files stop working at once. They are erased a day later, so Undo can work.

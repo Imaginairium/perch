@@ -115,6 +115,7 @@ const OPTIONS = {
   embedColorFrom: ['pick', oneOf('pick', 'image')],
   embedImage: ['large', oneOf('large', 'small')],
   embedDate: [false, bool],
+  fastPreviews: [true, bool],
   // Links and the page they open
   linkTo: ['page', oneOf('page', 'file')],
   linkStyle: ['short', oneOf('short', 'long', 'words', 'date', 'name')],

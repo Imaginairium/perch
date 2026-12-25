@@ -251,6 +251,19 @@ form{display:grid;gap:16px}
 .bare{display:block;margin-top:8px;max-width:100%;max-height:260px;border-radius:8px}
 .danger.btn{background:#d92b43;color:#fff}
 
+#unsaved{position:fixed;z-index:8;right:var(--gutter);bottom:max(18px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;padding:8px 8px 8px 22px;border-radius:99px;background:var(--panel);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 14%,transparent),0 10px 36px #0005;transform:translateY(100px);visibility:hidden;transition:transform .5s var(--spring),visibility 0s .4s}
+#unsaved.show{transform:none;visibility:visible;transition:transform .5s var(--spring)}
+#unsaved .text{height:44px;margin-right:8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.unsaved #page-setup{padding-bottom:60px}
+.ask:has(.changes){width:min(620px,calc(100vw - 32px))}
+.changes{margin:0;padding:0;list-style:none;max-height:min(50vh,420px);overflow-y:auto;font-size:15px}
+.changes li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:14px;padding:11px 0;overflow-wrap:anywhere}
+.changes li+li{border-top:1px solid var(--fill)}
+.changes b{font-weight:600}.changes span:nth-child(2),.changes li:first-child,.changes em{color:var(--soft)}
+.changes li:first-child{font-size:14px;padding-top:0}
+.chip{display:inline-block;width:15px;height:15px;margin-right:7px;border-radius:50%;vertical-align:-2px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 25%,transparent)}
+.ask form div{flex-wrap:wrap}
+
 /* Messages and uploads */
 #toasts{position:fixed;z-index:60;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:grid;justify-items:center;gap:8px;width:min(440px,calc(100vw - 32px));pointer-events:none}
 .toast{position:relative;display:flex;align-items:center;gap:16px;max-width:100%;padding:12px 20px;border-radius:24px;background:light-dark(#1b1b1d,#f3f3f1);color:light-dark(#f7f7f5,#161617);font-weight:550;font-size:15px;pointer-events:auto;overflow:hidden;overflow-wrap:anywhere;box-shadow:0 6px 24px #0003}
@@ -308,7 +321,9 @@ form{display:grid;gap:16px}
   .tools .chips:not(.icons){order:5;flex:1 0 100%;overflow-x:auto;scrollbar-width:none}
   .tools h1{margin-right:auto}
   .tools .search{order:4;flex:1 0 100%;max-width:none;margin:0}
-  #selection,#toasts{margin-bottom:68px}
+  #selection,#toasts,#unsaved{margin-bottom:68px}
+  #unsaved{left:var(--gutter);padding-left:16px}#unsaved .text{margin-right:auto}#unsaved .btn{padding:0 15px}
+  .unsaved #toasts{bottom:90px}
   .bar{flex-wrap:wrap;padding-top:max(8px,env(safe-area-inset-top))}.name{flex:1 0 100%;margin:0}
   .bar .btn{margin-right:auto}
   .side{display:none}

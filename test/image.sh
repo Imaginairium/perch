@@ -12,6 +12,11 @@ key=$(curl -sf -b "$work/cookies" "$site/api/sharex" | sed -n 's/.*\(Bearer [^"]
 for type in gif mp4; do
   docker exec "$name" ffmpeg -v error -y -f lavfi -i testsrc=size=320x180:rate=10:duration=1 -pix_fmt "$([ $type = gif ] && echo rgb8 || echo yuv420p)" "/tmp/clip.$type"
   docker cp "$name:/tmp/clip.$type" "$work/clip.$type" >/dev/null
-  curl -sf -H "Authorization: $key" -F "file=@$work/clip.$type" "$site/api/upload" | grep -q "\"ext\":\"$type\""
+  curl -sf -H "Authorization: $key" -F "file=@$work/clip.$type" "$site/api/upload" >"$work/$type.json"
+  grep -q "\"ext\":\"$type\"" "$work/$type.json"
   echo "$type upload works"
 done
+page=$(sed -n 's/.*"page":"\([^"]*\)".*/\1/p' "$work/mp4.json")
+video=$(curl -sf -A Discordbot "$page" | sed -n 's/.*property="og:video" content="\([^"]*\)".*/\1/p')
+case "$video" in *.light.mp4) curl -sf -o /dev/null "$video" ;; *) echo "No Discord copy: $video"; exit 1 ;; esac
+echo "Discord video copy works"

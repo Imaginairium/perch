@@ -1,4 +1,5 @@
 import { look } from '../web/themes.js';
+import { asset } from './assets.js';
 import { settings } from './db.js';
 import { formats } from './media.js';
 
@@ -13,8 +14,8 @@ const shell = (title, head, body) => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<link rel="icon" href="/-/icon.svg">
-<link rel="stylesheet" href="/-/share.css">
+<link rel="icon" href="${asset('icon.svg')}">
+<link rel="stylesheet" href="${asset('share.css')}">
 ${head}
 </head>
 <body>${body}</body>
@@ -41,16 +42,20 @@ export function oembed(m, base) {
   return { version: '1.0', type: 'link', author_name: filler(m, s, base)(s.embedAuthor), author_url: `${base}/${m.id}`, provider_name: filler(m, s, base)(s.embedSite) };
 }
 
-function previewTags(m, s, base) {
-  const file = `${base}/${m.id}.${m.ext}`;
+/* `copy` is the file Discord should load, which may be a lighter version of the original. */
+function previewTags(m, s, base, copy) {
+  const file = copy?.light ? `${base}/-/discord/${copy.file}` : `${base}/${m.id}.${m.ext}`;
+  const mime = copy?.mime || m.mime;
+  // Discord only plays videos from https. Some tunnels don't tell us they use it, so assume it for real domain names.
+  const film = file.replace(/^http:(?=\/\/[^/:]+\.[a-z]{2,}\/)/i, 'https:');
   const thumb = `${base}/-/thumb/${m.id}.webp`;
   const video = m.kind === 'video';
   const media = [
     ['og:type', video ? 'video.other' : 'website'],
     ['og:image', video ? thumb : file],
     ...(video
-      ? [['og:video', file], ['og:video:secure_url', file], ['og:video:type', m.mime], ['og:video:width', m.w], ['og:video:height', m.h]]
-      : [['og:image:type', m.mime], ['og:image:width', m.w], ['og:image:height', m.h]]),
+      ? [['og:video', film], ['og:video:url', film], ['og:video:secure_url', film], ['og:video:type', mime], ['og:video:width', m.w], ['og:video:height', m.h]]
+      : [['og:image:type', mime], ['og:image:width', m.w], ['og:image:height', m.h]]),
   ];
   const fill = filler(m, s, base);
   const full = wantsEmbed(m);
@@ -61,19 +66,20 @@ function previewTags(m, s, base) {
   const color = s.embedColorFrom === 'image' && /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : s.embedColor;
   return [
     ...[...words, ...media].filter(([, c]) => c !== '').map(([p, c]) => `<meta property="${p}" content="${esc(c)}">`),
-    `<meta name="twitter:card" content="${full && s.embedImage === 'small' && !video ? 'summary' : 'summary_large_image'}">`,
+    ...(video ? [['card', 'player'], ['player', film], ['player:width', m.w], ['player:height', m.h], ['player:stream', film], ['player:stream:content_type', mime], ['image', thumb]]
+      .map(([n, c]) => `<meta name="twitter:${n}" content="${esc(c)}">`) : [`<meta name="twitter:card" content="${full && s.embedImage === 'small' ? 'summary' : 'summary_large_image'}">`]),
     ...(full ? [`<meta name="theme-color" content="${color}">`] : []),
     ...(full && fill(s.embedAuthor) ? [`<link type="application/json+oembed" href="${base}/-/oembed/${m.id}">`] : []),
   ].join('\n');
 }
 
 /* The page a shared link opens, including the tags Discord and others read for previews. */
-export function sharePage(m, base) {
+export function sharePage(m, base, copy) {
   const s = settings();
   const src = `/${m.id}.${m.ext}`;
   const media = m.kind === 'video'
     ? `<video src="${src}" poster="/-/thumb/${m.id}.webp" width="${m.w}" height="${m.h}" controls autoplay muted loop playsinline></video>`
-    : `<a href="${src}"><img src="${src}" width="${m.w}" height="${m.h}" alt="${esc(m.name)}"></a>`;
+    : `<a href="${src}"><img src="${src}" width="${m.w}" height="${m.h}" alt="${esc(m.name)}" fetchpriority="high"></a>`;
   const note = filler(m, s, base)(s.shareText);
   const name = esc(m.name);
   const original = `<a class="btn" href="${src}" download="${name}.${m.ext}">Download</a>`;
@@ -90,7 +96,7 @@ ${others.map((e) => row(`/-/as/${m.id}.${e}`, e, e.toUpperCase(), about[e])).joi
     s.shareCopy ? '<button class="btn quiet" id="copy" type="button">Copy link</button>' : '',
     download,
   ].join('');
-  return shell(`${m.name} · ${s.siteName}`, `<meta name="robots" content="noindex">\n${previewTags(m, s, base)}\n<script src="/-/share.js" defer></script>`,
+  return shell(`${m.name} · ${s.siteName}`, `<meta name="robots" content="noindex">\n${previewTags(m, s, base, copy)}\n<script src="${asset('share.js')}" defer></script>`,
     `<main style="--ratio:${m.w / m.h};--tint:${m.color || '#888888'}">${media}</main>\n<footer>${footer}</footer>`);
 }
 

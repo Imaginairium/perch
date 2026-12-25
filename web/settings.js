@@ -1,4 +1,4 @@
-/* The settings page. Every change saves and shows straight away. */
+/* The settings page. Changes show straight away as a preview, and nothing is kept until Save. */
 import * as api from './api.js';
 import { FONTS, THEMES } from './themes.js';
 import { $, $$, ask, esc, icon, move, SPRING, toast } from './ui.js';
@@ -27,7 +27,7 @@ const TABS = {
       .map(([k, [n, bg, panel, accent]]) => `<button type="button" data-theme-pick="${k}"><i style="background:${bg}"><i style="background:${panel}"></i><i style="background:${accent}"></i></i><span>${n}</span></button>`).join('')}</div></fieldset>
     <div id="own" class="pair">${swatches('bgColor', 'Background', [])}${swatches('panelColor', 'Panels', [])}${swatches('textColor', 'Text', [])}</div>
     ${swatches('accent', 'Accent color')}
-    ${field('siteName', 'Site name', '', 'maxlength="40"')}
+    ${field('siteName', 'Site name', '', 'maxlength="40" required')}
     ${choice('font', 'Font', Object.entries(FONTS).map(([k, [n]]) => [k, n]))}
     ${choice('corners', 'Corners', [['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']])}
     ${choice('motion', 'Animations', [['full', 'Full'], ['quick', 'Quick'], ['calm', 'Off']])}
@@ -56,16 +56,17 @@ const TABS = {
       ${swatches('embedColor', 'Color')}
       ${choice('embedImage', 'Picture', [['large', 'Large'], ['small', 'Small, on the side']])}
       ${toggle('embedDate', 'Send the upload date')}
-    </div></div>
+    </div>
+    ${toggle('fastPreviews', 'Load faster in Discord', 'Sends Discord a lighter copy of big images and GIFs. Your originals stay untouched, and the page still shows them.')}</div>
     <div class="discord" aria-label="Preview"><div class="msg-row"><i></i><div><b>You</b><a></a>
       <div class="card"><div><small class="site"></small><small class="author"></small><strong></strong><p></p></div><img alt=""></div><img class="bare" alt=""></div></div>
       <p class="note">Discord decides the final look. It also remembers a link for about 30 minutes, so test changes with a new upload.</p></div></div>`,
-  ['embed', 'embedAuthor', 'embedSite', 'embedTitle', 'embedText', 'embedColor', 'embedColorFrom', 'embedImage', 'embedDate']],
+  ['embed', 'embedAuthor', 'embedSite', 'embedTitle', 'embedText', 'embedColor', 'embedColorFrom', 'embedImage', 'embedDate', 'fastPreviews']],
   links: ['Links', () => `
-    ${field('publicUrl', 'Public address', 'The address friends use, such as https://i.example.com. Empty means whatever address you upload through.', 'type="url" placeholder="https://"')}
+    ${field('publicUrl', 'Public address', 'The address friends use, such as https://i.example.com. Empty means whatever address you upload through. Discord only plays videos from https addresses.', 'type="url" placeholder="https://" pattern="https?:\\/\\/[^\\s\\/?#]+\\/*" title="Just the start of the address, such as https://i.example.com"')}
     ${choice('linkTo', 'Copied links open', [['page', 'A page'], ['file', 'Just the file']], 'Links straight to the file never show an embed in Discord.')}
     ${choice('linkStyle', 'New links look like', [['short', 'x7Kp2Qa'], ['words', 'quiet-fox-482'], ['name', 'my-clip-x7Kp'], ['date', '20261225-0835'], ['long', 'Hard to guess']], 'Links you already shared stay the same.')}
-    ${field('maxMb', 'Biggest upload, in MB', '', 'type="number" min="1" max="102400"')}
+    ${field('maxMb', 'Biggest upload, in MB', '', 'type="number" min="1" max="102400" step="1" required')}
     <h2>The page people see</h2>
     ${choice('shareDownload', 'Download button', [['options', 'With format choices'], ['simple', 'Original only'], ['off', 'Hidden']], 'Format choices: PNG, JPG or WebP for images, and MP4 for GIFs.')}
     ${toggle('shareInfo', 'Show the name and size')}
@@ -101,10 +102,88 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
 
   root.innerHTML = `<div class="tools"><h1>Settings</h1><div id="tabs" class="chips" role="group" aria-label="Settings sections"><i class="pill"></i>
     ${Object.entries(TABS).map(([k, [name]]) => `<button type="button" data-tab="${k}">${name}</button>`).join('')}</div></div>
-    ${Object.entries(TABS).map(([k, [, body, keys]]) => `<div class="panel stack" data-panel="${k}" hidden>${body()}${keys ? '<button class="text reset" data-act="reset">Reset this tab</button>' : ''}</div>`).join('')}`;
+    ${Object.entries(TABS).map(([k, [, body, keys]]) => `<div class="panel stack" data-panel="${k}" hidden>${body()}${keys ? '<button class="text reset" data-act="reset">Reset this tab</button>' : ''}</div>`).join('')}
+    <div id="unsaved" role="region" aria-label="Unsaved changes" inert><button class="text" data-act="review"></button><button class="btn quiet" data-act="discard">Discard</button><button class="btn" data-act="save">Save</button></div>`;
 
-  function fill() {
-    const s = get();
+  /* What was changed but not saved yet. */
+  let draft = {};
+  const now = () => ({ ...get(), ...draft });
+  const dirty = () => Object.keys(draft).length > 0;
+  function stage(patch) {
+    for (const [k, v] of Object.entries(patch)) if (v === get()[k]) delete draft[k]; else draft[k] = v;
+    apply(draft, true);
+    fill();
+  }
+  function showBar() {
+    const n = Object.keys(draft).length;
+    const bar = $('#unsaved', root);
+    if (n) $('[data-act=review]', bar).textContent = n === 1 ? '1 unsaved change' : `${n} unsaved changes`;
+    bar.classList.toggle('show', n > 0);
+    bar.inert = !n;
+    document.documentElement.classList.toggle('unsaved', n > 0);
+  }
+  async function saveDraft() {
+    if (!dirty()) return true;
+    const wrong = $$('[data-text]', root).find((i) => i.dataset.text in draft && !i.checkValidity());
+    if (wrong) {
+      show(wrong.closest('.panel').dataset.panel);
+      wrong.reportValidity();
+      return false;
+    }
+    const patch = { ...draft };
+    for (const k of Object.keys(patch)) if (typeof patch[k] === 'string') patch[k] = patch[k].trim();
+    if ('publicUrl' in patch) patch.publicUrl = patch.publicUrl.replace(/\/+$/, '');
+    const button = $('[data-act=save]', root);
+    button.disabled = true;
+    try {
+      await api.saveSettings(patch);
+    } catch (err) {
+      toast(`Nothing was saved. ${err.message}`, { bad: true, ms: 6000 });
+      return false;
+    } finally { button.disabled = false; }
+    for (const k of Object.keys(patch)) if (String(draft[k]).trim() === String(patch[k]) || k === 'publicUrl') delete draft[k]; // keeps anything typed meanwhile
+    apply(patch);
+    if (dirty()) apply(draft, true);
+    fill(true);
+    toast('Settings saved');
+    return true;
+  }
+  function discard() {
+    draft = {};
+    apply({}, true);
+    fill(true);
+  }
+
+  /* The review list: every change, from what to what. */
+  const labelOf = (key) => {
+    if (key === 'theme') return 'Theme';
+    if (key === 'backdrop') return 'Background picture';
+    const el = $(`[data-key=${key}],[data-color=${key}],[data-toggle=${key}],[data-range=${key}],[data-text=${key}]`, root);
+    const text = el.closest('fieldset') && !el.dataset.text ? $('legend', el.closest('fieldset')) : $('span', el.closest('label'));
+    return text.firstChild.textContent.trim();
+  };
+  const valueOf = (key, v) => {
+    if (key === 'theme') return esc((THEMES[v] || PICTURES[v] || ['Your own'])[0]);
+    if (key === 'backdrop') return v ? 'Set' : 'None';
+    if (typeof v === 'boolean') return v ? 'On' : 'Off';
+    if ($(`[data-color=${key}]`, root)) return `<i class="chip" style="background:${esc(v)}"></i>${esc(v)}`;
+    if ($(`[data-key=${key}]`, root)) return esc($(`[data-key=${key}] [data-value="${v}"]`, root)?.textContent || v);
+    const unit = $(`[data-range=${key}]`, root)?.dataset.unit;
+    if (unit) return esc(v + unit);
+    const t = String(v).trim();
+    return t ? esc(t.length > 90 ? `${t.slice(0, 90)}…` : t) : '<em>empty</em>';
+  };
+  async function review() {
+    const rows = Object.keys(draft).map((k) => `<li><b>${esc(labelOf(k))}</b><span>${valueOf(k, get()[k])}</span><span>${valueOf(k, draft[k])}</span></li>`).join('');
+    const answer = await ask({ title: 'Unsaved changes', body: `<ul class="changes"><li><b></b><span>Now</span><span>After saving</span></li>${rows}</ul>`, ok: 'Save', other: 'Discard', no: 'Keep editing' });
+    if (answer === true) return saveDraft();
+    if (answer) discard();
+    return Boolean(answer);
+  }
+
+  function fill(force) {
+    const s = now();
+    showBar();
     $$('#tabs button', root).forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === tab));
     slidePill($('#tabs', root));
     $$('.panel', root).forEach((p) => { p.hidden = p.dataset.panel !== tab; });
@@ -123,11 +202,11 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     $$('[data-theme-pick]', root).forEach((b) => b.setAttribute('aria-pressed', b.dataset.themePick === s.theme));
     $('#themes', root).style.cssText = `--c-bg:${s.bgColor};--c-panel:${s.panelColor}`;
     $('#own', root).hidden = s.theme !== 'custom';
-    for (const i of $$('[data-text]', root)) if (i !== document.activeElement) i.value = s[i.dataset.text];
+    for (const i of $$('[data-text]', root)) if (force || i !== document.activeElement) i.value = s[i.dataset.text];
     for (const i of $$('[data-toggle]', root)) i.checked = s[i.dataset.toggle];
     for (const i of $$('[data-range]', root)) { i.value = s[i.dataset.range]; showRange(i); }
     $('#set-publicUrl', root).placeholder = base;
-    const wall = wallName();
+    const wall = wallName(now().backdrop);
     $('#wall p', root).innerHTML = wall ? `<b>Background:</b> ${esc(wall)} <button class="text" data-act="no-wall">Remove</button>` : '<b>Background picture:</b> right-click any image in Files and choose “Use as background”.';
     $('[data-for=backdropDim]', root).hidden = !wall;
     const embed = $('#embed-options', root);
@@ -163,37 +242,27 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     }
   }
 
-  async function save(patch) {
-    const was = get();
-    const changed = Object.keys(patch).filter((k) => was[k] !== patch[k]);
-    if (!changed.length) return;
-    apply(patch);
-    fill();
-    try {
-      await api.saveSettings(patch);
-    } catch (err) {
-      apply(Object.fromEntries(changed.map((k) => [k, was[k]])));
-      fill();
-      toast(err.message, { bad: true });
-    }
-  }
-
   const acts = {
+    save: saveDraft,
+    discard,
+    review,
     sharex: () => api.downloadSharex(),
     'new-key': async () => {
       if (!(await ask({ title: 'Make a new key?', text: 'ShareX files you already installed will stop working.', ok: 'Make a new key' }))) return;
       await api.newKey();
       toast('New key made. Download the ShareX file again.');
     },
-    'no-wall': () => save({ backdrop: '' }),
-    reset: async () => {
+    'no-wall': () => stage({ backdrop: '' }),
+    reset: () => {
       const [name, , keys] = TABS[tab];
-      if (await ask({ title: `Reset ${name}?`, text: 'Everything on this tab goes back to how it came. Your files and links stay as they are.', ok: 'Reset' })) {
-        document.activeElement?.blur();
-        save(Object.fromEntries(keys.map((k) => [k, defaults()[k]])));
-      }
+      document.activeElement?.blur();
+      stage(Object.fromEntries(keys.map((k) => [k, defaults()[k]])));
+      toast(keys.some((k) => k in draft) ? `${name} is back to how it came. Press Save to keep that.` : `${name} already has its original settings`);
     },
-    logout: async () => { await api.logout(); location.reload(); },
+    logout: async () => {
+      if (dirty() && !(await review())) return;
+      await api.logout(); location.reload();
+    },
   };
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -203,12 +272,12 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     if (b.dataset.themePick) {
       const t = THEMES[b.dataset.themePick];
       move(b, [{ transform: 'scale(.92)' }, { transform: 'scale(1)' }], 500, SPRING);
-      return void save({ theme: b.dataset.themePick, ...(t && { accent: t[5] }) });
+      return void stage({ theme: b.dataset.themePick, ...(t && { accent: t[5] }) });
     }
     const seg = b.closest('.seg');
-    if (seg) return void save({ [seg.dataset.key]: b.dataset.value });
+    if (seg) return void stage({ [seg.dataset.key]: b.dataset.value });
     const row = b.closest('.colors');
-    if (row) { move(b, [{ transform: 'scale(.7)' }, { transform: 'scale(1)' }], 500, SPRING); return void save({ [row.dataset.color]: b.dataset.value }); }
+    if (row) { move(b, [{ transform: 'scale(.7)' }, { transform: 'scale(1)' }], 500, SPRING); return void stage({ [row.dataset.color]: b.dataset.value }); }
     if (b.closest('#words')) {
       const box = lastBox || $('#set-embedText', root);
       box.focus();
@@ -221,33 +290,19 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
   root.addEventListener('input', (e) => {
     const { target: t } = e;
     const row = t.closest('.colors');
-    if (row) {
-      apply({ [row.dataset.color]: t.value }, true);
-      return discord({ ...get(), [row.dataset.color]: t.value });
-    }
-    if (t.dataset.range) { showRange(t); return apply({ [t.dataset.range]: Number(t.value) }, true); }
-    if (t.dataset.text?.startsWith('embed')) discord({ ...get(), [t.dataset.text]: t.value });
-  });
-  root.addEventListener('focusout', (e) => { // words added by button don't fire "change", so save on leaving too
-    const key = e.target.dataset.text;
-    if (key?.startsWith('embed')) save({ [key]: e.target.value.trim() });
-  });
-  root.addEventListener('change', (e) => {
-    const { target: t } = e;
-    const row = t.closest('.colors');
-    if (row) return void save({ [row.dataset.color]: t.value });
+    if (row) return stage({ [row.dataset.color]: t.value });
+    if (t.dataset.range) return stage({ [t.dataset.range]: Number(t.value) });
     if (t.dataset.toggle) {
-      const both = t.dataset.toggle === 'embed' && t.checked && get().linkTo === 'file'; // file links can't show an embed
-      if (both) toast('Copied links now open a page, so the embed can show');
-      return void save({ [t.dataset.toggle]: t.checked, ...(both && { linkTo: 'page' }) });
+      const both = t.dataset.toggle === 'embed' && t.checked && now().linkTo === 'file'; // file links can't show an embed
+      if (both) toast('Copied links will open a page, so the embed can show');
+      return stage({ [t.dataset.toggle]: t.checked, ...(both && { linkTo: 'page' }) });
     }
-    if (t.dataset.range) return void save({ [t.dataset.range]: Number(t.value) });
-    const key = t.dataset.text;
-    if (!key) return;
-    let v = t.value.trim();
-    if (key === 'maxMb') v = Math.round(Number(v));
-    if (key === 'publicUrl') v = v.replace(/\/+$/, '');
-    save({ [key]: v });
+    if (t.dataset.text) stage({ [t.dataset.text]: t.dataset.text === 'maxMb' ? Number(t.value) : t.value });
+  });
+  addEventListener('keydown', (e) => {
+    if (root.hidden || e.key !== 's' || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    if (!document.querySelector('dialog[open]')) saveDraft();
   });
   $('#pass', root).addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -268,5 +323,5 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
       move($(`[data-panel=${tab}]`, root), [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 460);
     }
   }
-  return { show, setInfo(b, v) { base = b; version = v; } };
+  return { show, dirty, leave: review, setInfo(b, v) { base = b; version = v; } };
 }

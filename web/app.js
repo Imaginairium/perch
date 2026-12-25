@@ -191,6 +191,11 @@ const scrolls = {};
 function go() {
   const next = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : settings.startPage;
   if (next === page || $('#app').hidden) return;
+  if (page === 'setup' && panel.dirty()) { // stay until they decide about unsaved changes
+    history.replaceState(null, '', '#setup');
+    panel.leave().then((ok) => { if (ok) location.hash = next; });
+    return;
+  }
   closeMenu(false);
   if (page) scrolls[page] = scrollY;
   const before = PAGES[page]?.[0];
@@ -211,8 +216,9 @@ addEventListener('hashchange', go);
 
 const FILTERS = [['all', 'All'], ['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos'], ['locked', 'Locked']];
 const VIEWS = [['rows', 'Photo rows'], ['squares', 'Cards'], ['table', 'Table']];
+const byName = new Intl.Collator(undefined, { numeric: true }).compare; // far quicker than localeCompare
 const SORTS = { new: ['Newest', (a, b) => b.created - a.created], old: ['Oldest', (a, b) => a.created - b.created], big: ['Largest', (a, b) => b.size - a.size],
-  name: ['Name', (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })], opens: ['Most opened', (a, b) => b.opens - a.opens || b.created - a.created] };
+  name: ['Name', (a, b) => byName(a.name, b.name)], opens: ['Most opened', (a, b) => b.opens - a.opens || b.created - a.created] };
 $('#filters').insertAdjacentHTML('beforeend', FILTERS.map(([v, t]) => `<button data-filter="${v}" aria-pressed="${v === filter}">${t}</button>`).join(''));
 $('#views').insertAdjacentHTML('beforeend', VIEWS.map(([v, t]) => `<button data-view="${v}" aria-label="${t}" title="${t}">${icon(v)}</button>`).join(''));
 $('#sort').innerHTML = Object.entries(SORTS).map(([v, [t]]) => `<option value="${v}">${t}</option>`).join('');
@@ -330,7 +336,7 @@ function apply(patch, preview) {
   if (!preview) settings = s;
   paintLook(s);
   paintLayout(s);
-  if (sorted) update();
+  if (sorted && !preview) update();
 }
 
 /* ---------- Selecting several ---------- */
@@ -397,14 +403,14 @@ addEventListener('dragenter', (e) => { if (hasFiles(e)) { depth++; dragging(true
 addEventListener('dragleave', (e) => { if (hasFiles(e) && --depth <= 0) dragging(false); });
 addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
 addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragging(false); send([...e.dataTransfer.files]); });
-addEventListener('beforeunload', (e) => { if (running) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (running || panel.dirty()) e.preventDefault(); });
 
 /* ---------- Settings ---------- */
 const panel = createSettings($('#page-setup'), {
   get: () => settings,
   defaults: () => defaults,
   apply,
-  wallName: () => all.get(settings.backdrop)?.name,
+  wallName: (id) => all.get(id)?.name,
   stats: () => ({ count: all.size, size: size([...all.values()].reduce((n, m) => n + m.size, 0)) }),
   sample: () => {
     const list = [...all.values()].filter((m) => !m.locked).sort((a, b) => b.created - a.created);
@@ -452,11 +458,12 @@ function gate(state) {
     }
   });
 }
-async function load(animate) {
-  all = new Map((await api.items()).map((m) => [m.id, m]));
+async function load(animate, list) {
+  all = new Map((list || await api.items()).map((m) => [m.id, m]));
   update(animate);
 }
 async function start() {
+  const early = api.items().catch(() => null); // asked for at the same time, to save a round trip
   const me = await api.me();
   settings = me.settings;
   base = me.base;
@@ -465,7 +472,7 @@ async function start() {
   if (me.state !== 'in') return gate(me.state);
   $('#app').hidden = false;
   panel.setInfo(base, me.version);
-  await load(false);
+  await load(false, await early);
   paintLayout(settings);
   go();
   document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));

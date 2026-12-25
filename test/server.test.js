@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -31,7 +31,7 @@ const film = (file, ...extra) => {
 };
 
 before(async () => {
-  server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATA_DIR: path.join(dir, 'data'), PORT: port }, stdio: ['ignore', 'pipe', 'inherit'] });
+  server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, NODE_ENV: 'production', DATA_DIR: path.join(dir, 'data'), PORT: port }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => server.stdout.once('data', r));
 });
 after(() => { server.kill(); rmSync(dir, { recursive: true, force: true }); });
@@ -47,8 +47,23 @@ test('first start asks for a password, once', async () => {
   assert.equal((await (await call('GET', '/api/me')).json()).state, 'in');
 });
 
-test('page files are checked for updates on every visit', async () => {
-  for (const url of ['/', '/-/app.js', '/-/grid.js', '/-/app.css']) assert.equal((await fetch(site + url)).headers.get('cache-control'), 'no-cache', url);
+test('page files are compressed and kept, at an address that changes with updates', async () => {
+  const res = await fetch(site);
+  assert.equal(res.headers.get('cache-control'), 'no-cache');
+  const page = await res.text();
+  const urls = [...page.matchAll(/(?:src|href)="(-\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(urls.length > 8 && urls.every((u) => u.startsWith('-/v/')));
+  for (const u of urls) {
+    const r = await fetch(`${site}/${u}`, { headers: { 'accept-encoding': 'br' } });
+    assert.equal(r.status, 200, u);
+    assert.match(r.headers.get('cache-control'), /immutable/);
+    if (!u.endsWith('woff2')) assert.equal(r.headers.get('content-encoding'), 'br', u);
+    assert.ok((await r.arrayBuffer()).byteLength > 100);
+  }
+  const plain = await fetch(`${site}/${urls.find((u) => u.endsWith('app.js'))}`, { headers: { 'accept-encoding': 'identity' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  const old = await fetch(`${site}/-/v/0123456789ab/app.js`); // a tab left open across an update
+  assert.deepEqual([old.status, old.headers.get('cache-control')], [200, 'no-cache']);
 });
 
 test('strangers cannot list, change, upload or read settings', async () => {
@@ -115,6 +130,17 @@ test('anything that is not media is refused and leaves nothing behind', async ()
   assert.equal(readdirSync(path.join(dir, 'data/tmp')).length, 0);
 });
 
+test('the file list is only sent again when it changed', async () => {
+  const first = await call('GET', '/api/items');
+  const tag = { headers: { 'if-none-match': first.headers.get('etag') } };
+  assert.match(first.headers.get('cache-control'), /private/);
+  assert.equal((await call('GET', '/api/items', tag)).status, 304);
+  await upload(await png(), 'one more.png');
+  const next = await call('GET', '/api/items', tag);
+  assert.equal(next.status, 200);
+  assert.ok((await next.json()).some((m) => m.name === 'one more'));
+});
+
 test('settings are checked and used', async () => {
   const set = (body) => call('PATCH', '/api/settings', { body });
   for (const bad of [{ accent: 'red;}' }, { publicUrl: 'javascript:1' }, { publicUrl: 'https://a.b/"x' }, { maxMb: 0 }, { nope: 1 }]) assert.equal((await set(bad)).status, 400);
@@ -179,6 +205,71 @@ test('the embed switch: full embed, or just the file from the same link', async 
   await call('PATCH', `/api/items/${u.item.id}`, { body: { embed: true } });
   assert.match((await as(BOT, u.page)).headers.get('content-type'), /html/);
   await set({ embed: true, embedAuthor: '', embedImage: 'large' });
+});
+
+const tag = (page, name) => new RegExp(`(?:property|name)="${name}" content="([^"]*)"`).exec(page)?.[1];
+const probe = (bytes, name) => {
+  writeFileSync(path.join(dir, name), bytes);
+  return execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', path.join(dir, name)]).toString();
+};
+
+test('Discord gets a video it can play, and the original stays as it was', async () => {
+  const late = film('late.mp4', '-pix_fmt', 'yuv420p'); // index at the end, which is how most recorders save
+  const odd = film('odd.webm', '-c:v', 'libvpx-vp9', '-vf', 'crop=301:171');
+  assert.ok(late.indexOf('moov') > late.indexOf('mdat'));
+  for (const [bytes, name] of [[late, 'late.mp4'], [odd, 'odd.webm']]) {
+    const u = await upload(bytes, name);
+    const page = await (await as(BOT, u.page)).text();
+    assert.equal(tag(page, 'og:video:type'), 'video/mp4');
+    assert.equal(tag(page, 'twitter:card'), 'player');
+    const link = tag(page, 'og:video');
+    assert.match(link, /\/-\/discord\/[\w-]+\.light\.mp4$/);
+    const res = await as({ ...BOT, range: 'bytes=0-' }, link);
+    assert.equal(res.status, 206);
+    const copy = Buffer.from(await res.arrayBuffer());
+    assert.ok(copy.indexOf('moov') < copy.indexOf('mdat'), 'starts right away');
+    assert.match(probe(copy, 'check.mp4'), /^h264,yuv420p/);
+    assert.deepEqual(Buffer.from(await (await fetch(u.file)).arrayBuffer()), bytes);
+    // with the embed off, videos still need the tags to play
+    await call('PATCH', `/api/items/${u.item.id}`, { body: { embed: false } });
+    const bare = await (await as(BOT, u.page)).text();
+    assert.ok(tag(bare, 'og:video') && !tag(bare, 'og:title'));
+  }
+  const fine = await upload(film('fine.mp4', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'), 'fine.mp4');
+  const page = await (await as(BOT, fine.page)).text();
+  assert.equal(tag(page, 'og:video'), fine.file); // already good, so no second copy
+});
+
+test('video links are https on a real address, even if the tunnel does not say so', async () => {
+  const u = await upload(film('t.mp4', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'), 't.mp4');
+  await call('PATCH', '/api/settings', { body: { publicUrl: 'http://i.example.com' } });
+  const page = await (await as(BOT, `${site}/${u.item.id}`)).text();
+  await call('PATCH', '/api/settings', { body: { publicUrl: '' } });
+  assert.equal(tag(page, 'og:video'), `https://i.example.com/${u.item.id}.mp4`);
+});
+
+test('big pictures and GIFs get a lighter copy for Discord, which can be turned off', async () => {
+  const noise = await sharp({ create: { width: 2600, height: 1400, channels: 3, noise: { type: 'gaussian', mean: 120, sigma: 40 } } }).png().toBuffer();
+  const gif = film('big.gif', '-vf', 'scale=1000:-2,noise=alls=60:allf=t');
+  assert.ok(gif.length > 2e6);
+  for (const [bytes, name, mime] of [[noise, 'big.png', 'image/webp'], [gif, 'big.gif', 'image/gif']]) {
+    const u = await upload(bytes, name);
+    const link = tag(await (await as(BOT, u.page)).text(), 'og:image');
+    assert.match(link, /\.light\./);
+    const res = await fetch(link);
+    assert.equal(res.headers.get('content-type'), mime);
+    const copy = Buffer.from(await res.arrayBuffer());
+    assert.ok(copy.length < bytes.length * 0.8);
+    if (mime === 'image/gif') assert.equal((await sharp(copy, { animated: true }).metadata()).pages, 20); // still moves
+    assert.equal(Buffer.from(await (await as(BOT, u.file)).arrayBuffer()).length, copy.length); // straight links too
+    assert.equal(Buffer.from(await (await fetch(u.file)).arrayBuffer()).length, bytes.length); // people get the original
+    await call('POST', `/api/items/${u.item.id}/lock`, { body: { password: 'hunter2' } });
+    assert.equal((await fetch(link)).status, 404);
+    await call('POST', `/api/items/${u.item.id}/lock`, { body: { password: null } });
+    await call('PATCH', '/api/settings', { body: { fastPreviews: false } });
+    assert.equal(tag(await (await as(BOT, u.page)).text(), 'og:image'), u.file);
+    await call('PATCH', '/api/settings', { body: { fastPreviews: true } });
+  }
 });
 
 test('a locked file needs its password everywhere', async () => {

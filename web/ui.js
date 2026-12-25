@@ -100,14 +100,15 @@ export async function copy(text, label = 'Link copied') {
   toast(label);
 }
 
-/* A small question box. Resolves to the typed text, true for a plain question, or null if closed. */
-export function ask({ title, text = '', label, value = '', type = 'text', ok = 'Save', bad }) {
+/* A small question box. Resolves to the typed text, true for a plain question, 'other' for the
+   extra button, or null if closed. `body` is ready-made HTML. */
+export function ask({ title, text = '', label, value = '', type = 'text', ok = 'Save', no = 'Cancel', other, body = '', bad }) {
   return new Promise((resolve) => {
     const box = document.createElement('dialog');
     box.className = 'ask';
-    box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text && `<p>${esc(text)}</p>`}
+    box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text && `<p>${esc(text)}</p>`}${body}
       ${label ? `<input id="ask-value" type="${type}" aria-label="${esc(label)}" placeholder="${esc(label)}" maxlength="200" autocomplete="${type === 'password' ? 'new-password' : 'off'}" required>` : ''}
-      <div><button class="btn quiet" value="no" formnovalidate>Cancel</button><button class="btn ${bad ? 'danger' : ''}" value="yes">${esc(ok)}</button></div></form>`;
+      <div><button class="btn quiet" value="no" formnovalidate>${esc(no)}</button>${other ? `<button class="btn quiet" value="other" formnovalidate>${esc(other)}</button>` : ''}<button class="btn ${bad ? 'danger' : ''}" value="yes">${esc(ok)}</button></div></form>`;
     document.body.append(box);
     const input = $('input', box);
     if (input) input.value = value;
@@ -115,7 +116,7 @@ export function ask({ title, text = '', label, value = '', type = 'text', ok = '
     input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[value=yes]', box).click(); } });
     box.addEventListener('click', (e) => { if (e.target === box) box.close('no'); });
     box.addEventListener('close', () => {
-      resolve(box.returnValue === 'yes' ? (input ? input.value.trim() : true) : null);
+      resolve(box.returnValue === 'yes' ? (input ? input.value.trim() : true) : box.returnValue === 'other' ? 'other' : null);
       box.remove();
     });
     box.showModal();

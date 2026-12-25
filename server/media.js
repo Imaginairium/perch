@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { access, open, rename, rm, stat } from 'node:fs/promises';
+import { access, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
@@ -168,7 +168,7 @@ export async function purge(olderThan = 864e5) {
   for (const m of db.prepare('SELECT * FROM media WHERE deleted < ?').all(Date.now() - olderThan)) {
     await rm(filePath(m), { force: true });
     await rm(thumbPath(m.id), { force: true });
-    for (const ext of formats(m)) await rm(path.join(COPIES, `${m.id}.${ext}`), { force: true });
+    for (const f of await readdir(COPIES)) if (f.startsWith(`${m.id}.`)) await rm(path.join(COPIES, f), { force: true });
     db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
   }
 }

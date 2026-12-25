@@ -1,14 +1,16 @@
 import Fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import serveStatic from '@fastify/static';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { compress, FONT, FONT_DIR, indexPage, sendAsset } from './assets.js';
 import * as auth from './auth.js';
 import { COPIES, DATA, DEFAULTS, FILES, kv, newKey, saveSettings, settings, THUMBS, TMP } from './db.js';
 import * as media from './media.js';
+import { forDiscord, prepareOlder, prepareSoon } from './previews.js';
 import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.js';
 
 const root = path.join(import.meta.dirname, '..');
@@ -21,11 +23,12 @@ await app.register(multipart);
 await app.register(serveStatic, { root: path.join(root, 'web'), prefix: '/-/', cacheControl: false, index: false });
 
 const CSP = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-app.addHook('onSend', async (req, reply) => {
+app.addHook('onSend', async (req, reply, payload) => {
   reply.header('x-content-type-options', 'nosniff');
   reply.header('referrer-policy', 'same-origin');
   if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-cache'); // so an update never mixes old and new page files
   if (!reply.hasHeader('content-security-policy')) reply.header('content-security-policy', CSP);
+  return compress(req, reply, payload);
 });
 app.setErrorHandler((err, req, reply) => {
   const code = err.statusCode || 500;
@@ -37,7 +40,7 @@ app.setErrorHandler((err, req, reply) => {
 function baseUrl(req) {
   const fixed = settings().publicUrl;
   if (fixed) return fixed;
-  const proto = (req.headers['x-forwarded-proto'] || req.protocol).split(',')[0].trim();
+  const proto = (req.headers['x-forwarded-proto'] || /"scheme":"(\w+)"/.exec(req.headers['cf-visitor'])?.[1] || req.protocol).split(',')[0].trim();
   return `${proto === 'https' ? 'https' : 'http'}://${req.headers.host}`;
 }
 const withLinks = (m, req) => {
@@ -60,11 +63,10 @@ const tell = (type, data) => {
 setInterval(() => { for (const res of listeners) res.write(': still here\n\n'); }, 25000).unref();
 
 /* ---------- Website ---------- */
-app.get('/', (req, reply) => reply.header('cache-control', 'no-cache').sendFile('index.html'));
-app.get('/-/font.woff2', (req, reply) =>
-  reply.header('cache-control', 'public, max-age=31536000, immutable')
-    .sendFile('onest-latin-wght-normal.woff2', path.join(root, 'node_modules/@fontsource-variable/onest/files')));
-app.get('/robots.txt', (req, reply) => reply.type('text/plain').send('User-agent: *\nDisallow: /\n'));
+app.get('/', (req, reply) => reply.type('text/html').send(indexPage()));
+app.get('/-/v/:hash/:file', sendAsset);
+app.get('/-/font.woff2', (req, reply) => reply.sendFile(FONT, FONT_DIR));
+app.get('/robots.txt', (req, reply) => reply.type('text/plain').send('User-agent: Discordbot\nAllow: /\n\nUser-agent: *\nDisallow: /\n'));
 app.get('/health', () => ({ ok: true }));
 
 /* ---------- Sign in ---------- */
@@ -110,6 +112,7 @@ app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
     }
   }
   if (!item) return reply.code(400).send({ error: 'No file was sent' });
+  prepareSoon(item);
   tell('add', media.publicItem(item));
   return { ...withLinks(item, req), item: media.publicItem(item) };
 });
@@ -139,7 +142,13 @@ app.post('/delete/:id/:key', (req, reply) => {
 app.register(async (api) => {
   api.addHook('preHandler', auth.ownerOnly);
 
-  api.get('/items', () => media.list());
+  api.get('/items', (req, reply) => { // unchanged since last time? then a tiny "304" is enough
+    const list = JSON.stringify(media.list());
+    const tag = `W/"${createHash('sha1').update(list).digest('base64url')}"`;
+    reply.header('etag', tag).header('cache-control', 'private, no-cache');
+    if (req.headers['if-none-match'] === tag) return reply.code(304).send();
+    return reply.type('application/json; charset=utf-8').send(list);
+  });
   api.patch('/items/:id', (req, reply) => {
     if (!media.getLive(req.params.id)) return reply.code(404).send({ error: 'That item is gone' });
     media.edit(req.params.id, req.body || {});
@@ -225,7 +234,7 @@ app.get('/-/thumb/:file', (req, reply) => {
   const id = req.params.file.replace(/\.webp$/, '');
   const m = media.getLive(id);
   if (!m || !auth.canSee(req, m)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
-  return reply.header('cache-control', auth.isOwner(req) ? 'private, max-age=86400' : ASK).sendFile(`${id}.webp`, THUMBS, { cacheControl: false });
+  return reply.header('cache-control', auth.isOwner(req) ? 'private, max-age=31536000, immutable' : ASK).sendFile(`${id}.webp`, THUMBS, { cacheControl: false });
 });
 app.get('/-/oembed/:id', (req, reply) => {
   const m = media.getLive(req.params.id);
@@ -251,18 +260,30 @@ app.post('/:id/unlock', async (req, reply) => {
   auth.clearFails(who);
   return reply.redirect(`/${m.id}`, 303);
 });
-app.get('/:name', (req, reply) => {
+app.get('/-/discord/:file', async (req, reply) => {
+  const m = media.getLive(req.params.file.split('.')[0]);
+  if (!m || !auth.canSee(req, m)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
+  const copy = await forDiscord(m, 6000);
+  if (copy.file !== req.params.file) return reply.redirect(`/${m.id}.${m.ext}`, 302);
+  // Discord asks for the same file several times in a row, so a cache in between may keep it for a minute.
+  return reply.header('cache-control', m.lock ? 'private, no-cache' : 'public, max-age=60').header('content-security-policy', RAW_CSP).type(copy.mime)
+    .sendFile(copy.file, COPIES, { cacheControl: false });
+});
+app.get('/:name', async (req, reply) => {
   const [, id, ext] = /^([\w-]+?)(?:\.(\w+))?$/.exec(req.params.name) || [];
   const m = id && media.getLive(id);
   if (!m || (ext && ext !== m.ext)) return notHere(reply);
   if (!auth.canSee(req, m)) return locked(m, reply);
   const range = req.headers.range;
   if (req.method === 'GET' && (!range || range.startsWith('bytes=0-')) && !auth.isOwner(req)) media.countOpen(m.id);
-  // With embeds off, Discord gets the file itself from the same link, so it shows just the picture.
-  const plain = !ext && !wantsEmbed(m) && /Discordbot/i.test(req.headers['user-agent'] || '');
+  const discord = /Discordbot/i.test(req.headers['user-agent'] || '');
+  const copy = discord ? await forDiscord(m, 5000) : null;
+  // With embeds off, Discord gets the picture itself from the same link. Videos need the page's tags to play.
+  const plain = !ext && discord && !wantsEmbed(m) && m.kind !== 'video';
   reply.header('cache-control', m.lock ? 'private, no-cache' : ASK);
-  if (!ext) reply.header('vary', 'User-Agent');
-  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req)));
+  reply.header('vary', 'User-Agent');
+  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req), copy));
+  if (copy?.light) return reply.type(copy.mime).header('content-security-policy', RAW_CSP).sendFile(copy.file, COPIES, { cacheControl: false });
   return reply.type(m.mime).header('content-security-policy', RAW_CSP).sendFile(`${m.id}.${m.ext}`, FILES, { cacheControl: false });
 });
 app.setNotFoundHandler((req, reply) =>
@@ -274,6 +295,7 @@ setInterval(() => media.purge().catch((e) => app.log.error(e)), 36e5).unref();
 
 const port = Number(process.env.PORT || 3400);
 await app.listen({ port, host: process.env.HOST || '0.0.0.0' });
+prepareOlder().catch((e) => app.log.error(e));
 console.log(`Perch is running on port ${port}. Files are kept in ${DATA}`);
 
 for (const sig of ['SIGTERM', 'SIGINT']) {
