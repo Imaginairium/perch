@@ -24,17 +24,23 @@ If you use a Cloudflare Tunnel, check its upload size limit. It can be lower tha
 to change only that one. **Which files get it** can limit the embed to videos, so images and GIFs show
 as just the picture. Discord remembers a link for about 30 minutes, so test with a new upload.
 
-Discord gives up on slow or very big files, and it only plays some kinds of video. So when a file
-needs it, Perch makes a smaller copy just for Discord. **Quality in Discord** sets how good that copy is:
+Before anyone can watch, Discord downloads the video from your home, so smaller videos appear sooner. It
+also gives up on slow or very big files, and only plays some kinds of video. So when a file needs it, Perch
+makes a smaller copy just for Discord. **Quality in Discord** sets how good that copy is:
 
-| | Biggest picture | Biggest file | Sent as it is, if Discord can play it |
-|---|---|---|---|
-| Fast | 720p | 20 MB | up to 8 MB |
-| Balanced | 1080p | 45 MB | up to 45 MB |
-| Best | 1440p | 48 MB | up to 48 MB |
+| | Biggest picture | Aims for |
+|---|---|---|
+| Automatic | 1080p | about 4 seconds of download, at the speed Discord got from you lately (6 to 25 MB) |
+| Fast | 720p, 30 frames per second | 8 MB |
+| Balanced | 1080p | 25 MB |
+| Best | 1440p | 45 MB |
 
-The longer the video, the fewer pixels fit under that size. Over about 12 minutes (5 on Fast), Discord may
-show only a picture.
+Videos under that size that Discord can play are sent unchanged. Long videos may go over it, but stay under
+45 MB, and over about 14 minutes Discord may show only a picture. **Settings → Storage** shows how fast
+Discord could download from you.
+
+When a video takes a while to convert, Perch first makes a rough version, so a link you send right after the
+upload already plays. ShareX gets the link when that version is ready, or after 9 seconds at most.
 
 Your site always has full quality: people get your original there, or a full-size copy if browsers can't
 play it. If a smaller copy exists, a button on the page switches to it for slow connections, and
@@ -71,7 +77,7 @@ visitor already saved can't be taken back, so lock a file before you share it.
 - To put a backup of the list back: stop the stack, delete `perch.db-wal` and `perch.db-shm` in `data` if they are
   there, copy the backup over `data/perch.db`, and start it again.
 - Uploads are refused when less than about 300 MB is free, because a full disk can damage the database.
-- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.6.0`.
+- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.7.0`.
 - To build it yourself instead of downloading it, use `compose.build.yaml`.
 - Files are stored and served exactly as you sent them, including any location info in phone photos.
 - Deleted files stop working at once and wait in the trash (**Settings → Storage**) for 7 days, or as long as you choose.

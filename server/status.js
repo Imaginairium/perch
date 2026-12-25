@@ -2,8 +2,9 @@ import { readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { lastBackup } from './backup.js';
 import { COPIES, DATA, db, settings } from './db.js';
-import { trash } from './media.js';
+import { getLive, trash } from './media.js';
 import { work } from './previews.js';
+import { discordSpeed, recentVisits } from './visits.js';
 
 export async function status() {
   const disk = await statfs(DATA);
@@ -13,5 +14,6 @@ export async function status() {
   return {
     free: disk.bavail * disk.bsize, total: disk.blocks * disk.bsize, originals: bytes, files, copies,
     trash: trash(), trashDays: settings().trashDays, backup: lastBackup(), ...work(),
+    speed: discordSpeed(), visits: recentVisits().map((v) => ({ ...v, name: getLive(v.id)?.name })).filter((v) => v.name),
   };
 }

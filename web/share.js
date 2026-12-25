@@ -10,7 +10,8 @@ button?.addEventListener('click', async () => {
     box.remove();
   }
   button.textContent = 'Copied';
-  setTimeout(() => { button.textContent = 'Copy link'; }, 1600);
+  button.classList.add('done');
+  setTimeout(() => { button.textContent = 'Copy link'; button.classList.remove('done'); }, 1600);
 });
 /* Switch between full quality and the quicker version, and carry on from the same moment. */
 const quality = document.getElementById('quality');

@@ -60,6 +60,33 @@ document.documentElement.style.setProperty('--glide', GLIDE);
 export function move(el, frames, duration = 450, easing = GLIDE, options = {}) {
   return el.animate(frames, { duration: Math.max(1, duration * pace()), easing, ...options });
 }
+/* A change of look spreads out in a circle from where you clicked. The browser blends two still pictures, so it stays smooth. */
+export function reveal(x, y, change) {
+  if (calm() || !document.startViewTransition || document.hidden) return change();
+  const html = document.documentElement;
+  html.classList.add('revealing');
+  const t = document.startViewTransition(change);
+  t.ready.then(() => {
+    const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    html.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 620 * pace(), easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' });
+  }).catch(() => {});
+  t.finished.catch(() => {}).finally(() => html.classList.remove('revealing'));
+}
+/* Numbers count up to their value. */
+export function countUp(el, to, show) {
+  const from = Number(el.dataset.n) || 0;
+  el.dataset.n = to;
+  if (calm() || from === to) { el.textContent = show(to); return; }
+  const start = performance.now();
+  const ms = 900 * pace();
+  const step = (now) => {
+    if (el.dataset.n !== String(to)) return; // a newer value took over
+    const t = Math.min(1, (now - start) / ms);
+    el.textContent = show(t === 1 ? to : Math.round(from + (to - from) * (1 - (1 - t) ** 4)));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
 export const done = (animation) => animation.finished.catch(() => {});
 
 export function toast(text, { action, onAction, bad, ms = 3200 } = {}) {

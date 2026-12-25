@@ -5,7 +5,8 @@ import { embeds, forPasting } from './rules.js';
 import { createLinks } from './links.js';
 import { createSettings, slidePill } from './settings.js';
 import { look } from './themes.js';
-import { $, $$, ask, copy, done, esc, fillIcons, icon, move, OUT, size, SPRING, toast } from './ui.js';
+import { GITHUB, REPO } from './credits.js';
+import { $, $$, ask, calm, copy, countUp, done, esc, fillIcons, GLIDE, icon, move, OUT, size, SPRING, toast } from './ui.js';
 import { createViewer } from './viewer.js';
 
 const html = document.documentElement;
@@ -278,13 +279,24 @@ $('#main').addEventListener('click', (e) => { if (e.target.closest('[data-go]'))
 function home(every, bytes, animate) {
   const opens = every.reduce((n, m) => n + m.opens, 0);
   const week = every.filter((m) => m.created > Date.now() - 7 * 864e5).length;
-  $('#figures').innerHTML = [[every.length.toLocaleString(), every.length === 1 ? 'file' : 'files'], [size(bytes), 'stored'], [opens.toLocaleString(), opens === 1 ? 'open' : 'opens'], [week.toLocaleString(), 'new this week']]
-    .map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
+  const whole = (n) => n.toLocaleString();
+  const figures = [[every.length, whole, every.length === 1 ? 'file' : 'files'], [bytes, size, 'stored'], [opens, whole, opens === 1 ? 'open' : 'opens'], [week, whole, 'new this week']];
+  const spots = $('#figures');
+  const first = !spots.children.length;
+  if (first) spots.innerHTML = figures.map(() => '<div><b></b><span></span></div>').join('');
+  figures.forEach(([n, show, t], k) => {
+    const el = spots.children[k];
+    el.lastChild.textContent = t;
+    countUp(el.firstChild, n, show);
+    if (first) move(el, [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], 620, SPRING, { delay: calm() ? 0 : k * 60, fill: 'backwards' });
+  });
   const kinds = [['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos']].map(([k, t]) => {
     const mine = every.filter((m) => m.kind === k);
     return [t, mine.length, mine.reduce((n, m) => n + m.size, 0)];
   }).filter(([, n]) => n);
+  const grow = !$('#mix').children.length;
   $('#mix').innerHTML = kinds.map(([t, n, b]) => `<div style="flex-grow:${Math.max(b / (bytes || 1), 0.12)}"><i></i><b>${t}</b><span>${n} ${n === 1 ? 'file' : 'files'}, ${size(b)}</span></div>`).join('');
+  if (grow) $$('#mix i').forEach((el, k) => move(el, [{ transform: 'scaleX(0)' }, { transform: 'none' }], 900, GLIDE, { delay: calm() ? 0 : 160 + k * 90, fill: 'backwards' }));
   recent.set([...every].sort(SORTS.new[1]).slice(0, 12), animate);
   const best = every.filter((m) => m.opens).sort(SORTS.opens[1]).slice(0, 5);
   $('#top-head').hidden = !best.length;
@@ -471,7 +483,7 @@ addEventListener('keydown', (e) => {
 function gate(state) {
   const first = state === 'setup';
   const el = $('#gate');
-  el.innerHTML = `<form><img src="-/icon.svg" width="72" height="72" alt="">
+  el.innerHTML = `<div class="sky" aria-hidden="true"><i></i><i></i><i></i></div><form><img src="-/icon.svg" width="72" height="72" alt="">
     <h1>${first ? 'Choose a password' : esc(settings.siteName)}</h1>
     ${first ? '<p>You use it to sign in here. Use at least 8 characters.</p>' : ''}
     <input id="password" type="password" aria-label="Password" placeholder="Password" autocomplete="${first ? 'new' : 'current'}-password" ${first ? 'minlength="8"' : ''} required autofocus>
@@ -510,6 +522,7 @@ async function start() {
   paintLook(settings);
   if (me.state !== 'in') return gate(me.state);
   $('#app').hidden = false;
+  Object.assign($('#credit'), { href: REPO, innerHTML: `${GITHUB}<span>Perch ${me.version}</span>`, title: 'Perch on GitHub' });
   panel.setInfo(base, me.version);
   await load(false, await early);
   paintLayout(settings);

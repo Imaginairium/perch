@@ -2,8 +2,9 @@
 import * as api from './api.js';
 import { embeds, forPasting } from './rules.js';
 import { createStorage, storageBody } from './storage.js';
+import { BUILT_WITH, GITHUB, INSPIRED_BY, REPO } from './credits.js';
 import { FONTS, THEMES } from './themes.js';
-import { $, $$, ask, esc, icon, move, SPRING, toast } from './ui.js';
+import { $, $$, ask, esc, icon, move, reveal, SPRING, toast } from './ui.js';
 
 const COLORS = ['#ff5c6c', '#ff8a3d', '#f2c230', '#3ecf8e', '#2fb8d8', '#4b7bff', '#a879ff', '#e06be0', '#8d8d93'];
 const PICTURES = { auto: ['Match device', '#f4f4f2', '#1d1d1f', '#ff5c6c'], light: ['Light', '#f4f4f2', '#ffffff', '#ff5c6c'], dark: ['Dark', '#121213', '#1d1d1f', '#ff5c6c'] };
@@ -61,7 +62,7 @@ const TABS = {
       ${toggle('embedDate', 'Send the upload date')}
     </div>
     ${toggle('fastPreviews', 'Load faster in Discord', 'Sends Discord a lighter copy of big images and GIFs. Your originals stay untouched, and the page still shows them.')}
-    ${choice('discordQuality', 'Quality in Discord', [['fast', 'Fast'], ['balanced', 'Balanced'], ['best', 'Best']], 'For videos and GIFs too big for Discord as they are. Fast is up to 720p, Balanced 1080p and Best 1440p. Long videos get fewer pixels, because Discord stops at 50 MB. After a change, your older files are redone in the background.')}
+    ${choice('discordQuality', 'Quality in Discord', [['auto', 'Automatic'], ['fast', 'Fast'], ['balanced', 'Balanced'], ['best', 'Best']], 'Smaller videos appear sooner, because Discord downloads them from your home first. Automatic picks a size that fits your internet speed. Fast is up to 720p, Balanced 1080p and Best 1440p. After a change, your older files are redone in the background.')}
     ${choice('videoLink', 'Copied video links', [['plain', 'Normal'], ['name', 'Show the name'], ['hidden', 'Hide the link']], 'Discord always shows the address above a video. The last two copy it in a form that Discord shows as a name, or as a blank line. Paste those only in Discord: other apps and your browser show brackets.')}</div>
     <div class="discord" aria-label="Preview"><div class="msg-row"><i></i><div><b>You</b><a></a>
       <div class="card"><div><small class="site"></small><small class="author"></small><strong></strong><p></p></div><img alt=""></div><img class="bare" alt=""></div></div>
@@ -77,8 +78,10 @@ const TABS = {
     ${choice('shareVideo', 'Videos play', [['full', 'In full quality'], ['quick', 'In the quicker version']], 'People can switch while watching, if Discord needed a smaller version. Downloads are always the original.')}
     ${toggle('shareInfo', 'Show the name and size')}
     ${toggle('shareCopy', 'Show a Copy link button')}
+    ${toggle('shareGlow', 'Soft glow around the picture')}
+    ${toggle('shareCredit', 'Show the Perch credit', 'A small link to the project on GitHub.')}
     ${field('shareText', 'Your own line of text', 'You can use {name}, {date}, {opens} and the others from the Discord tab.', 'maxlength="300"')}`,
-  ['linkTo', 'linkStyle', 'maxMb', 'shareVideo', 'shareDownload', 'shareInfo', 'shareCopy', 'shareText']],
+  ['linkTo', 'linkStyle', 'maxMb', 'shareVideo', 'shareDownload', 'shareInfo', 'shareCopy', 'shareGlow', 'shareCredit', 'shareText']],
   storage: ['Storage', () => `${storageBody}
     ${field('trashDays', 'Keep deleted files for, in days', 'Their links stop working right away. After this they are erased for good.', 'type="number" min="1" max="90" step="1" required')}`,
   ['trashDays']],
@@ -93,6 +96,11 @@ const TABS = {
     <label class="field"><span>New password</span><input type="password" id="pass-next" autocomplete="new-password" minlength="8" required></label>
     <button class="btn quiet">Change password</button></form>
     <button class="btn quiet" data-act="logout">Sign out</button>`],
+  about: ['About', () => `<div class="hero"><img src="-/icon.svg" width="92" height="92" alt=""><div><h2>Perch</h2><p id="version"></p>
+      <a class="btn" href="${REPO}" target="_blank" rel="noopener">${GITHUB}<b>See it on GitHub</b></a></div></div>
+    <p>A home for your images, GIFs and videos, made by <a href="https://github.com/Imaginairium" target="_blank" rel="noopener">Imaginairium</a> with Claude.</p>
+    <h2>Built with</h2><ul class="tiles">${BUILT_WITH.map(([n, url, what]) => `<li><a href="${url}" target="_blank" rel="noopener"><b>${n}</b><span>${what}</span></a></li>`).join('')}</ul>
+    <h2>Inspired by</h2><ul class="tiles">${INSPIRED_BY.map(([n, url]) => `<li><a href="${url}" target="_blank" rel="noopener"><b>${n}</b><span>${url.replace('https://', '')}</span></a></li>`).join('')}</ul>`],
 };
 
 export function slidePill(group) {
@@ -224,7 +232,8 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     embed.inert = !s.embed;
     $('[data-for=embedColor]', root).hidden = s.embedColorFrom !== 'pick';
     const st = stats();
-    $('#stats', root).textContent = `${st.count} ${st.count === 1 ? 'upload' : 'uploads'}, ${st.size} in total. Perch version ${version}.`;
+    $('#stats', root).textContent = `${st.count} ${st.count === 1 ? 'upload' : 'uploads'}, ${st.size} in total.`;
+    $('#version', root).textContent = `Version ${version}`;
     discord(s);
   }
   const showRange = (i) => { $('output', i.closest('label')).textContent = i.value + i.dataset.unit; };
@@ -285,8 +294,8 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     if (b.dataset.tab) return show(b.dataset.tab);
     if (b.dataset.themePick) {
       const t = THEMES[b.dataset.themePick];
-      move(b, [{ transform: 'scale(.92)' }, { transform: 'scale(1)' }], 500, SPRING);
-      return void stage({ theme: b.dataset.themePick, ...(t && { accent: t[5] }) });
+      const r = b.getBoundingClientRect();
+      return void reveal(r.left + r.width / 2, r.top + 35, () => stage({ theme: b.dataset.themePick, ...(t && { accent: t[5] }) }));
     }
     const seg = b.closest('.seg');
     if (seg) return void stage({ [seg.dataset.key]: b.dataset.value });

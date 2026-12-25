@@ -118,7 +118,7 @@ const OPTIONS = {
   embedImage: ['large', oneOf('large', 'small')],
   embedDate: [false, bool],
   fastPreviews: [true, bool],
-  discordQuality: ['balanced', oneOf('fast', 'balanced', 'best')],
+  discordQuality: ['auto', oneOf('auto', 'fast', 'balanced', 'best')],
   videoLink: ['plain', oneOf('plain', 'name', 'hidden')],
   // Links and the page they open
   linkTo: ['page', oneOf('page', 'file')],
@@ -130,6 +130,8 @@ const OPTIONS = {
   shareInfo: [true, bool],
   shareDownload: ['options', oneOf('options', 'simple', 'off')],
   shareCopy: [true, bool],
+  shareGlow: [true, bool],
+  shareCredit: [true, bool],
   shareText: ['', text(300)],
 };
 

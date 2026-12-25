@@ -1,3 +1,4 @@
+import { GITHUB, REPO } from '../web/credits.js';
 import { embeds } from '../web/rules.js';
 import { look } from '../web/themes.js';
 import { asset } from './assets.js';
@@ -98,9 +99,10 @@ ${others.map((e) => row(`/-/as/${m.id}.${e}`, e, e.toUpperCase(), about[e])).joi
     play?.quick ? `<button class="btn quiet" id="quality" type="button" data-full="${play.full}" data-quick="${play.quick}" title="Switch between the best picture and quicker loading">Quality: ${s.shareVideo === 'quick' ? 'quick' : 'full'}</button>` : '',
     s.shareCopy ? '<button class="btn quiet" id="copy" type="button">Copy link</button>' : '',
     download,
+    s.shareCredit ? `<a class="credit" href="${REPO}" target="_blank" rel="noopener" title="This site runs on Perch">${GITHUB}Perch</a>` : '',
   ].join('');
   return shell(`${m.name} · ${s.siteName}`, `<meta name="robots" content="noindex">\n${previewTags(m, s, base, copy)}\n<script src="${asset('share.js')}" defer></script>`,
-    `<main style="--ratio:${m.w / m.h};--tint:${m.color || '#888888'}">${media}</main>\n<footer>${footer}</footer>`);
+    `${s.shareGlow ? `<div class="glow" style="--tint:${m.color || '#888888'}"><img src="/-/thumb/${m.id}.webp" alt=""></div>` : ''}<main style="--ratio:${m.w / m.h};--tint:${m.color || '#888888'}">${media}</main>\n<footer>${footer}</footer>`);
 }
 
 /* What strangers and Discord get for a locked file: no name, no picture. */

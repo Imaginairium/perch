@@ -9,6 +9,7 @@ const left = (deleted, days) => {
 };
 
 export const storageBody = `<div id="disk"></div><h2>Behind the scenes</h2><div id="work"></div>
+  <h2>Speed to Discord</h2><div id="speed"></div>
   <div class="head"><h2>Trash</h2><button class="text" data-store="empty">Empty trash</button></div><ul id="trash" class="files"></ul>`;
 
 export function createStorage(root, { onRestore }) {
@@ -32,6 +33,9 @@ export function createStorage(root, { onRestore }) {
       ${s.failed.length ? '<button class="btn quiet" data-store="retry">Try again</button>' : ''}
       <p>${s.backup ? `Your list of files, links and settings was last copied on ${new Date(s.backup).toLocaleDateString(undefined, { dateStyle: 'medium' })}. The files themselves are not in that copy.` : 'No backup yet.'}
       <button class="text" data-store="backup">Download a copy now</button></p>`;
+
+    $('#speed', root).innerHTML = `<p>${s.speed ? `Discord has been downloading from you at about <b>${s.speed} megabits per second</b>. At that speed, ten megabytes take ${Math.max(0.1, 80 / s.speed).toFixed(1)} seconds.` : 'After you send a video in Discord, this shows how quickly Discord could download it from you.'}</p>
+      ${s.visits.length ? `<ul class="files">${s.visits.map((v) => `<li><span class="grow"><b>${esc(v.name)}</b><small>${[v.page !== undefined && `Link answered in ${v.page < 1000 ? `${v.page} ms` : `${(v.page / 1000).toFixed(1)} s`}`, v.bytes && `${size(v.bytes)} sent in ${(v.ms / 1000).toFixed(1)} s`].filter(Boolean).join(', ')}</small></span></li>`).join('')}</ul>` : ''}`;
 
     $('[data-store=empty]', root).hidden = !s.trash.length;
     $('#trash', root).innerHTML = s.trash.length ? s.trash.map((m) => `<li data-id="${esc(m.id)}"><img src="${esc(api.thumb(m))}" alt="" loading="lazy"><span class="grow"><b>${esc(m.name)}</b><small>${size(m.size)}, ${left(m.deleted, s.trashDays)}</small></span>

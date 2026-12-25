@@ -223,7 +223,7 @@ test('Discord gets a video it can play, and the original stays as it was', async
     assert.equal(tag(page, 'og:video:type'), 'video/mp4');
     assert.equal(tag(page, 'twitter:card'), 'player');
     const link = tag(page, 'og:video');
-    assert.match(link, /\/-\/discord\/[\w-]+\.(web|light-balanced)\.mp4$/);
+    assert.match(link, /\/-\/discord\/[\w-]+\.(web|light-auto)\.mp4$/);
     const res = await as({ ...BOT, range: 'bytes=0-' }, link);
     assert.equal(res.status, 206);
     const copy = Buffer.from(await res.arrayBuffer());
@@ -301,6 +301,7 @@ test('video links can be copied so Discord shows a name or nothing', async () =>
 test('full quality on the page, and the chosen quality in Discord', async () => {
   const clip = film('sharp.mp4', '-pix_fmt', 'yuv420p', '-vf', 'scale=1600:900,noise=alls=70:allf=t', '-crf', '12', '-preset', 'ultrafast', '-movflags', '+faststart');
   assert.ok(clip.length > 8e6 && clip.length < 45e6);
+  await call('PATCH', '/api/settings', { body: { discordQuality: 'best' } });
   const v = await upload(clip, 'sharp.mp4');
   const sources = async () => [...(await (await fetch(v.page)).text()).matchAll(/<source src="([^"]+)"/g)].map((m) => m[1]);
   const inDiscord = async () => tag(await (await as(BOT, v.page)).text(), 'og:video');
@@ -319,9 +320,27 @@ test('full quality on the page, and the chosen quality in Discord', async () => 
   assert.match(await (await fetch(v.page)).text(), /id="quality"/);
   await call('PATCH', '/api/settings', { body: { shareVideo: 'quick' } });
   assert.deepEqual(await sources(), [quick, own]);
-  await call('PATCH', '/api/settings', { body: { shareVideo: 'full', discordQuality: 'balanced' } });
+  await call('PATCH', '/api/settings', { body: { shareVideo: 'full', discordQuality: 'best' } });
+  for (let i = 0; i < 40 && (await inDiscord()) !== v.file; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal(await inDiscord(), v.file);
   assert.equal((await as({}, link)).headers.get('location'), own); // a link Discord still remembers
+  await call('PATCH', '/api/settings', { body: { discordQuality: 'auto' } });
+});
+
+test('a long clip sent right after uploading already plays, and gets better soon', async () => {
+  const v = await upload(film('long.webm', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-vf', 'loop=-1:20,scale=1280:720,noise=alls=20:allf=t', '-t', '25', '-r', '30'), 'long.webm');
+  const start = Date.now();
+  const first = tag(await (await as(BOT, v.page)).text(), 'og:video');
+  assert.ok(Date.now() - start < 1500); // it was made before the link was handed out
+  assert.match(first, /light-(early|auto)\.mp4$/);
+  assert.equal((await as(BOT, first)).status, 200);
+  assert.match((await as(BOT, first)).headers.get('cache-control'), /max-age=3600/);
+  let link;
+  for (let i = 0; i < 150 && !/auto/.test(link = tag(await (await as(BOT, v.page)).text(), 'og:video')); i++) await new Promise((r) => setTimeout(r, 200));
+  assert.match(link, /light-auto\.mp4$/);
+  assert.equal((await as(BOT, first)).status, 200); // the first link keeps working
+  const s = await (await call('GET', '/api/status')).json();
+  assert.ok(s.visits.some((x) => x.id === v.item.id && x.page >= 0 && x.bytes > 1000));
 });
 
 test('videos browsers cannot play get a version they can, in full size', async () => {
@@ -439,6 +458,14 @@ test('a repeated upload after a lost connection is not saved twice', async () =>
   const headers = { authorization: `Bearer ${key}`, 'x-upload-id': 'same-one' };
   const one = await upload(await png(), 'once.png', headers);
   assert.equal((await upload(await png(), 'once.png', headers)).item.id, one.item.id);
+});
+
+test('an upload from the site answers at once, and its Discord copy is still made', async () => {
+  const clip = film('site.webm', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8');
+  const v = await upload(clip, 'site.webm', { authorization: `Bearer ${key}`, 'x-upload-id': 'from-the-site' });
+  const made = () => readdirSync(path.join(dir, 'data/converted')).some((f) => f.startsWith(`${v.item.id}.light`) && f.endsWith('.mp4'));
+  for (let i = 0; i < 100 && !made(); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(made());
 });
 
 test('a backup can be downloaded, by you only', async () => {
