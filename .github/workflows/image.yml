@@ -1,10 +1,10 @@
 # Builds the Docker image, checks it, and publishes it as ghcr.io/<you>/perch.
-# Runs on every change to main. A tag such as v0.2.0 also gets its own version number.
+# Runs on every change to main. Publishes "latest" and the version number in package.json,
+# so an older version can still be picked in the compose file.
 name: Docker image
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,7 @@ jobs:
         run: |
           image="ghcr.io/$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/perch"
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="${GITHUB_REF_NAME#v}"; else tag=latest; fi
-          docker tag perch:test "$image:$tag"
-          docker push "$image:$tag"
+          for tag in latest "$(jq -r .version package.json)"; do
+            docker tag perch:test "$image:$tag"
+            docker push "$image:$tag"
+          done
