@@ -38,9 +38,19 @@ export const newKey = () => call('POST', '/api/new-key', {});
 export const password = (current, next) => call('POST', '/api/password', { current, next });
 export const downloadSharex = (links) => { location.href = `/api/sharex${links ? '?for=links' : ''}`; };
 
-export const thumb = (m) => `/-/thumb/${m.id}.webp`;
-export const watch = (m) => (m.kind === 'video' ? `/-/watch/${m.id}` : file(m)); // full quality, in a form browsers can play
-export const file = (m) => `/${m.id}.${m.ext}`;
+/* The phone's library */
+export const photos = (since) => call('GET', `/api/photos?since=${since}`);
+export const favPhoto = (id, fav) => call('PATCH', `/api/photos/${id}`, { fav });
+export const removePhotos = (ids) => call('POST', '/api/photos/delete', { ids });
+export const restorePhotos = (ids) => call('POST', '/api/photos/restore', { ids });
+export const erasePhotos = (ids) => call('POST', '/api/photos/erase', { ids });
+export const sharePhoto = (id) => call('POST', `/api/photos/${id}/share`, {});
+export const devices = () => call('GET', '/api/devices');
+export const removeDevice = (id) => call('DELETE', `/api/devices/${id}`);
+
+export const thumb = (m) => (m.photo ? `/api/photos/${m.id}/thumb` : `/-/thumb/${m.id}.webp`);
+export const watch = (m) => (m.photo ? `/api/photos/${m.id}/view` : m.kind === 'video' ? `/-/watch/${m.id}` : file(m)); // full quality, in a form browsers can play
+export const file = (m) => (m.photo ? `/api/photos/${m.id}/file?download` : `/${m.id}.${m.ext}`);
 
 /* fetch() can't report upload progress, so this one uses XMLHttpRequest. */
 export function upload(blob, name, onProgress, uploadId) {
@@ -64,5 +74,5 @@ export function listen(on) {
   let dropped = false;
   es.onerror = () => { dropped = true; };
   es.onopen = () => { if (dropped) on.resync(); dropped = false; };
-  for (const type of ['add', 'update', 'remove', 'progress']) es.addEventListener(type, (e) => on[type](JSON.parse(e.data)));
+  for (const type of ['add', 'update', 'remove', 'progress', 'photos']) es.addEventListener(type, (e) => on[type](JSON.parse(e.data)));
 }

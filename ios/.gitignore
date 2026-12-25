@@ -1,0 +1,3 @@
+*.xcodeproj
+Perch/Info.plist
+build/

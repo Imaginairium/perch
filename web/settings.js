@@ -95,7 +95,8 @@ const TABS = {
     <form id="pass"><label class="field"><span>Current password</span><input type="password" id="pass-now" autocomplete="current-password" required></label>
     <label class="field"><span>New password</span><input type="password" id="pass-next" autocomplete="new-password" minlength="8" required></label>
     <button class="btn quiet">Change password</button></form>
-    <button class="btn quiet" data-act="logout">Sign out</button>`],
+    <button class="btn quiet" data-act="logout">Sign out</button>
+    <h2>iPhones</h2><p>In the Perch app, sign in with this site's address and your password. The app backs up your camera roll to a private library here. Changing your password signs phones out too.</p><ul id="phones" class="files"></ul>`],
   about: ['About', () => `<div class="hero"><img src="-/icon.svg" width="92" height="92" alt=""><div><h2>Perch</h2><p id="version"></p>
       <a class="btn" href="${REPO}" target="_blank" rel="noopener">${GITHUB}<b>See it on GitHub</b></a></div></div>
     <p>A home for your images, GIFs and videos, made by <a href="https://github.com/Imaginairium" target="_blank" rel="noopener">Imaginairium</a> with Claude.</p>
@@ -275,6 +276,11 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
       await api.newKey();
       toast('New key made. Download the ShareX file again.');
     },
+    'drop-phone': async (b) => {
+      if (!(await ask({ title: `Sign out ${b.dataset.name}?`, text: 'It stops backing up until you sign in on it again. Photos already here stay.', ok: 'Sign out', bad: true }))) return;
+      await api.removeDevice(b.dataset.id);
+      await phones();
+    },
     'no-wall': () => stage({ backdrop: '' }),
     reset: () => {
       const [name, , keys] = TABS[tab];
@@ -337,12 +343,18 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
   });
   addEventListener('resize', () => { if (!root.hidden) $$('.seg, #tabs', root).forEach(slidePill); });
 
+  async function phones() {
+    const list = await api.devices();
+    $('#phones', root).innerHTML = list.map((d) => `<li><span class="grow"><b>${esc(d.name)}</b><small>Last here ${esc(new Date(d.seen).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</small></span>
+      <button class="btn quiet" data-act="drop-phone" data-id="${esc(d.id)}" data-name="${esc(d.name)}">Sign out</button></li>`).join('') || '<li class="none">No iPhone is signed in.</li>';
+  }
   const storage = createStorage($('[data-panel=storage]', root), { onRestore });
   function show(next = tab) {
     const moved = next !== tab;
     tab = next;
     fill();
     if (tab === 'storage') storage.refresh();
+    if (tab === 'account') phones().catch((err) => toast(err.message, { bad: true }));
     if (moved) {
       scrollTo({ top: 0 });
       move($(`[data-panel=${tab}]`, root), [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 460);

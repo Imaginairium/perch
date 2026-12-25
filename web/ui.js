@@ -26,6 +26,7 @@ const PATHS = {
   chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/>',
   wall: '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/>',
   share: '<path d="M12 15V4M8 7.500 12 4l4 3.500M6 12v7h12v-7"/>',
+  camera: '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M9 7l1.500-2.500h3L15 7"/><circle cx="12" cy="13" r="3"/>',
   play: '<path d="M8 5.500v13l11-6.500Z" fill="currentColor"/>',
 };
 export const icon = (name) =>
