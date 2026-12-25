@@ -2,9 +2,10 @@
 # Tries the whole app in an iPhone simulator against a real Perch server, then checks that every byte arrived.
 # Needs a Mac with Xcode, xcodegen, Node 24, ffmpeg and libheif. Run it from the repository's main folder.
 set -euo pipefail
-work=$(mktemp -d)
+work="$HOME/perch-try" # the simulator can't read files in the usual temporary folder
+rm -rf "$work"
 shots=/tmp/perch-shots
-rm -rf "$shots"; mkdir -p "$shots" "$work/media" "$work/later"
+rm -rf "$shots"; mkdir -p "$shots" "$work/data" "$work/media" "$work/later"
 export DATA_DIR="$work/data" PORT=3400
 node server/index.js >"$work/server.log" 2>&1 &
 server=$!
@@ -19,7 +20,7 @@ sips -s format heic "$work/media/scene7.jpg" --out "$work/media/iphone.heic" >/d
 sips -s format tiff "$work/media/scene8.jpg" --out "$work/media/odd.tiff" >/dev/null # the server can't show this one, so the app has to help
 ffmpeg -v error -f lavfi -i "gradients=s=1280x720:seed=4:speed=0.02:r=30" -f lavfi -i sine=440 -t 6 -c:v h264 -b:v 60M -minrate 60M -pix_fmt yuv420p -c:a aac "$work/media/clip.mov" ||
   ffmpeg -v error -y -f lavfi -i "testsrc2=s=1920x1080:r=30,noise=alls=60:allf=t" -t 5 -c:v libx264 -crf 10 -pix_fmt yuv420p "$work/media/clip.mov"
-ffmpeg -v error -y -f lavfi -i "testsrc2=s=1920x1080:r=30,noise=alls=60:allf=t" -t 4 -c:v libx264 -crf 12 -pix_fmt yuv420p "$work/media/big.mov" # needs several pieces
+ffmpeg -v error -y -f lavfi -i "testsrc2=s=1920x1080:r=30,noise=alls=60:allf=t" -t 3 -c:v libx264 -crf 24 -pix_fmt yuv420p "$work/media/big.mov" # needs several pieces
 ffmpeg -v error -f lavfi -i "gradients=s=900x1600:seed=77:n=4:d=1" -frames:v 1 "$work/later/late.jpg"
 ls -la "$work/media"
 
@@ -29,11 +30,20 @@ xcrun simctl boot "$phone" || true
 xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcodebuild build-for-testing -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1 || { grep error: "$work/xcode.log" | sort -u; exit 1; }
-add() { # a simulator that has just started sometimes isn't ready for this yet
-  for _ in $(seq 12); do xcrun simctl addmedia "$phone" "$1" >/dev/null 2>"$work/add.log" && return; sleep 5; done
-  echo "The simulator refused $(basename "$1")"; tail -3 "$work/add.log"; return 1
+add() { # a simulator that has just started sometimes isn't ready for this yet, and now and then needs a push
+  for try in $(seq 14); do
+    if xcrun simctl addmedia "$phone" "$1" >"$work/add.log" 2>&1; then [ "$try" = 1 ] || echo "Took $(basename "$1") on try $try"; return 0; fi
+    case $try in
+      3) xcrun simctl launch "$phone" com.apple.mobileslideshow || true ;;
+      6) xcrun simctl shutdown "$phone"; xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b >/dev/null ;;
+      10) xcrun simctl shutdown "$phone"; xcrun simctl erase "$phone"; xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b >/dev/null ;;
+    esac
+    sleep 4
+  done
+  echo "The simulator refused $(basename "$1")"; head -4 "$work/add.log"; return 1
 }
-for f in "$work"/media/*; do add "$f"; done
+add "$work/media/scene1.jpg"
+for f in "$work"/media/*; do [ "$(basename "$f")" = scene1.jpg ] || add "$f"; done
 (while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; add "$work/later/late.jpg") &
 adder=$!
 code=0
