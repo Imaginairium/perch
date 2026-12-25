@@ -1,0 +1,15 @@
+# Builds from source instead of downloading: docker compose -f compose.build.yaml up -d
+services:
+  perch:
+    build: .
+    image: perch:local
+    pull_policy: build
+    container_name: perch
+    restart: unless-stopped
+    ports:
+      - "3400:3400" # change the first number if 3400 is taken
+    volumes:
+      - ./data:/data # every upload, setting and link lives here, so back this folder up
+    environment:
+      PUID: 1000
+      PGID: 1000

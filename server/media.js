@@ -1,0 +1,138 @@
+import { execFile } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import { open, rename, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import sharp from 'sharp';
+import { db, FILES, newKey, settings, THUMBS } from './db.js';
+
+const run = promisify(execFile);
+sharp.cache(false);
+const THUMB_PX = 720;
+
+export const filePath = (m) => path.join(FILES, `${m.id}.${m.ext}`);
+export const thumbPath = (id) => path.join(THUMBS, `${id}.webp`);
+
+/* Look at the first bytes, not the file name, so nothing but media gets in. */
+async function sniff(file) {
+  const fh = await open(file);
+  const b = Buffer.alloc(64);
+  try { await fh.read(b, 0, 64, 0); } finally { await fh.close(); }
+  const at = (i, s) => b.toString('latin1', i, i + s.length) === s;
+  if (at(0, '\x89PNG')) return ['image', 'png', 'image/png'];
+  if (at(0, '\xff\xd8\xff')) return ['image', 'jpg', 'image/jpeg'];
+  if (at(0, 'GIF8')) return ['gif', 'gif', 'image/gif'];
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return ['image', 'webp', 'image/webp'];
+  if (at(4, 'ftyp')) {
+    if (at(8, 'avif') || at(8, 'avis')) return ['image', 'avif', 'image/avif'];
+    if (at(8, 'heic') || at(8, 'heix') || at(8, 'mif1')) return null;
+    return at(8, 'qt') ? ['video', 'mov', 'video/quicktime'] : ['video', 'mp4', 'video/mp4'];
+  }
+  if (b.readUInt32BE(0) === 0x1a45dfa3) {
+    return b.includes('webm') ? ['video', 'webm', 'video/webm'] : ['video', 'mkv', 'video/x-matroska'];
+  }
+  return null;
+}
+
+async function probeVideo(file) {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
+    '-show_entries', 'stream=width,height:stream_side_data=rotation:format=duration', '-of', 'json', file],
+  { timeout: 30000 });
+  const info = JSON.parse(stdout);
+  const s = info.streams?.[0];
+  if (!s?.width) throw new Error('no video stream');
+  const turned = Math.abs(s.side_data_list?.find((d) => d.rotation)?.rotation || 0) % 180 === 90;
+  return { w: turned ? s.height : s.width, h: turned ? s.width : s.height, duration: Number(info.format?.duration) || null };
+}
+
+/* Work out size, color and a small preview. Throws if the file is damaged. */
+async function inspect(tmp, kind, thumb) {
+  if (kind === 'video') {
+    const v = await probeVideo(tmp);
+    const { stdout } = await run('ffmpeg', ['-v', 'error', '-ss', String(Math.min(1, (v.duration || 0) / 10)), '-i', tmp,
+      '-frames:v', '1', '-vf', `scale='min(${THUMB_PX * 2},iw)':-2`, '-f', 'image2pipe', '-c:v', 'png', '-'],
+    { timeout: 60000, encoding: 'buffer', maxBuffer: 64e6 });
+    return { ...v, color: await makeThumb(stdout, thumb) };
+  }
+  const meta = await sharp(tmp).metadata();
+  const color = await makeThumb(tmp, thumb);
+  const { width: w, height: h } = meta.autoOrient;
+  return { w, h, duration: null, color };
+}
+
+async function makeThumb(input, out) {
+  const small = await sharp(input, { failOn: 'error' }).autoOrient()
+    .resize({ width: THUMB_PX, height: THUMB_PX, fit: 'outside', withoutEnlargement: true })
+    .webp({ quality: 78 }).toBuffer();
+  await sharp(small).toFile(out);
+  const { data } = await sharp(small).flatten({ background: '#888' }).toColourspace('srgb')
+    .resize(1, 1, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+  return '#' + [...data.subarray(0, 3)].map((n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+const ABC = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const WORDS = [
+  'amber brave calm clever cosmic crisp dusty early fuzzy gentle golden happy hidden icy jolly lively lucky mellow misty noble odd paper plain proud quick quiet rapid rosy royal rusty salty shy silver sleepy snowy soft sunny swift tidy tiny velvet warm wild witty'.split(' '),
+  'acorn badger beacon biscuit canyon cedar cloud comet coral cricket ember falcon fern finch fjord fox garden harbor heron island jacket kettle lagoon lantern lemon maple marble meadow moth nest ocean otter pebble pepper pine planet pond rabbit raven river robin sparrow teapot thicket tiger trail tulip violet walnut whale willow'.split(' '),
+];
+const pick = (list) => list[randomInt(list.length)];
+const taken = db.prepare('SELECT 1 FROM media WHERE id = ?');
+function newId(style) {
+  for (;;) {
+    const id = style === 'words'
+      ? `${pick(WORDS[0])}-${pick(WORDS[1])}-${randomInt(100, 10000)}`
+      : Array.from({ length: style === 'long' ? 16 : 7 }, () => pick(ABC)).join('');
+    if (!taken.get(id)) return id;
+  }
+}
+
+const insert = db.prepare(`INSERT INTO media (id, ext, kind, mime, name, size, w, h, duration, color, created, delete_key)
+  VALUES (:id, :ext, :kind, :mime, :name, :size, :w, :h, :duration, :color, :created, :delete_key)`);
+
+/* Takes a finished temporary file and turns it into a gallery item. */
+export async function addMedia(tmp, filename) {
+  const bad = (msg) => Object.assign(new Error(msg), { statusCode: 415 });
+  const type = await sniff(tmp);
+  if (!type) throw bad('Only images (PNG, JPG, WebP, AVIF), GIFs and videos (MP4, WebM, MOV, MKV) can be uploaded');
+  const [kind, ext, mime] = type;
+  const id = newId(settings().linkStyle);
+  let info;
+  try {
+    info = await inspect(tmp, kind, thumbPath(id));
+  } catch (err) {
+    console.error('Could not read upload:', err.message);
+    await rm(thumbPath(id), { force: true });
+    throw bad("This file looks damaged, so it wasn't saved");
+  }
+  const name = path.basename(String(filename || '')).replace(/\.[^.]+$/, '').slice(0, 200) || 'Untitled';
+  const item = { id, ext, kind, mime, name, size: (await stat(tmp)).size, created: Date.now(), delete_key: newKey(), ...info };
+  await rename(tmp, filePath(item));
+  insert.run(item);
+  return get(id);
+}
+
+const byId = db.prepare('SELECT * FROM media WHERE id = ?');
+export const get = (id) => byId.get(id);
+export const getLive = (id) => {
+  const m = byId.get(id);
+  return m && !m.deleted ? m : undefined;
+};
+export const list = () => db.prepare('SELECT * FROM media WHERE deleted IS NULL ORDER BY created DESC').all().map(publicItem);
+export const publicItem = ({ delete_key, deleted, mime, ...m }) => ({ ...m, fav: Boolean(m.fav) });
+
+export const setDeleted = (id, on) =>
+  db.prepare('UPDATE media SET deleted = ? WHERE id = ?').run(on ? Date.now() : null, id);
+export const countOpen = (id) => db.prepare('UPDATE media SET opens = opens + 1 WHERE id = ?').run(id);
+export function edit(id, { name, fav }) {
+  if (typeof name === 'string' && name.trim()) db.prepare('UPDATE media SET name = ? WHERE id = ?').run(name.trim().slice(0, 200), id);
+  if (typeof fav === 'boolean') db.prepare('UPDATE media SET fav = ? WHERE id = ?').run(Number(fav), id);
+}
+
+/* Deleted items stop working at once; their files are erased a day later so Undo can work. */
+export async function purge(olderThan = 864e5) {
+  for (const m of db.prepare('SELECT * FROM media WHERE deleted < ?').all(Date.now() - olderThan)) {
+    await rm(filePath(m), { force: true });
+    await rm(thumbPath(m.id), { force: true });
+    db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+  }
+}

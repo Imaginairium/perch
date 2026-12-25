@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Perch</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="-/icon.svg">
+<link rel="preload" href="-/font.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="-/app.css">
+</head>
+<body>
+<div id="app" hidden>
+  <header>
+    <button id="home" class="brand" aria-label="Back to top"></button>
+    <nav id="filters" aria-label="Show"><i class="pill"></i></nav>
+    <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search" aria-label="Search by name" autocomplete="off"></label>
+    <button id="open-settings" class="round" aria-label="Settings" data-icon="sliders"></button>
+    <button id="pick" class="btn"><span data-icon="plus"></span><b>Upload</b></button>
+    <input id="files" type="file" accept="image/*,video/*,.mkv" multiple hidden>
+  </header>
+  <main id="grid" aria-label="Your uploads"></main>
+  <section id="empty" hidden></section>
+</div>
+<div id="gate" hidden></div>
+<div id="drop" aria-hidden="true"><div><span data-icon="plus"></span><p>Drop to upload</p></div></div>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="Viewer" hidden></div>
+<div id="shade" hidden></div>
+<aside id="settings" role="dialog" aria-modal="true" aria-label="Settings" inert></aside>
+<div id="selection" role="toolbar" aria-label="Selected items" inert></div>
+<div id="toasts" role="status"></div>
+<script type="module" src="-/app.js"></script>
+</body>
+</html>

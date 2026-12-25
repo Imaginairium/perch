@@ -1,0 +1,9 @@
+services:
+  perch:
+    image: ghcr.io/imaginairium/perch:latest
+    container_name: perch
+    restart: unless-stopped
+    ports:
+      - "3400:3400" # change the first number if 3400 is taken
+    volumes:
+      - ./data:/data # every upload, setting and link lives here, so back this folder up
