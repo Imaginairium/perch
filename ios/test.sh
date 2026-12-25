@@ -28,11 +28,16 @@ phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(req
 xcrun simctl boot "$phone" || true
 xcrun simctl bootstatus "$phone" -b >/dev/null
 xcrun simctl status_bar "$phone" override --time 9:41 --batteryState charged --batteryLevel 100 || true
-xcrun simctl addmedia "$phone" "$work"/media/*
-(while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; xcrun simctl addmedia "$phone" "$work/later/late.jpg") &
+xcodebuild build-for-testing -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1 || { grep error: "$work/xcode.log" | sort -u; exit 1; }
+add() { # a simulator that has just started sometimes isn't ready for this yet
+  for _ in $(seq 12); do xcrun simctl addmedia "$phone" "$1" >/dev/null 2>"$work/add.log" && return; sleep 5; done
+  echo "The simulator refused $(basename "$1")"; tail -3 "$work/add.log"; return 1
+}
+for f in "$work"/media/*; do add "$f"; done
+(while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; add "$work/later/late.jpg") &
 adder=$!
 code=0
-xcodebuild test -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1 || code=$?
+xcodebuild test-without-building -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1 || code=$?
 kill $adder 2>/dev/null || true
 grep -E "error:|warning: .*swift|Test Case|\*\* " "$work/xcode.log" | sort -u | head -60 || true
 xcrun simctl spawn "$phone" log show --last 6m --style compact --predicate 'process == "Perch" AND messageType == fault' 2>/dev/null | tail -15 || true
