@@ -41,5 +41,10 @@ test('a 0.1 data folder keeps working, twice', async () => {
     await new Promise((r) => server.once('exit', r));
   }
   assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith('perch-before')), ['perch-before-upgrade-1.db']);
+  const [saved, ...others] = readdirSync(path.join(dir, 'backups')); // one a day, however often it restarts
+  assert.equal(others.length, 0);
+  const copy = new DatabaseSync(path.join(dir, 'backups', saved));
+  assert.equal(copy.prepare("SELECT name FROM media WHERE id = 'abc1234'").get().name, 'Old one');
+  copy.close();
   rmSync(dir, { recursive: true, force: true });
 });

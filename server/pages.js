@@ -1,3 +1,4 @@
+import { embeds } from '../web/rules.js';
 import { look } from '../web/themes.js';
 import { asset } from './assets.js';
 import { settings } from './db.js';
@@ -23,7 +24,7 @@ ${head}
 };
 
 /* Should Discord show the full embed for this file, or just the picture? */
-export const wantsEmbed = (m) => (m.embed === null ? settings().embed : Boolean(m.embed));
+export const wantsEmbed = (m) => embeds({ ...m, embed: m.embed === null ? null : Boolean(m.embed) }, settings());
 
 /* Fills in {name}, {size} and friends. */
 function filler(m, s, base) {
@@ -74,11 +75,12 @@ function previewTags(m, s, base, copy) {
 }
 
 /* The page a shared link opens, including the tags Discord and others read for previews. */
-export function sharePage(m, base, copy) {
+export function sharePage(m, base, copy, smooth) {
   const s = settings();
   const src = `/${m.id}.${m.ext}`;
   const media = m.kind === 'video'
-    ? `<video src="${src}" poster="/-/thumb/${m.id}.webp" width="${m.w}" height="${m.h}" controls autoplay muted loop playsinline></video>`
+    ? `<video poster="/-/thumb/${m.id}.webp" width="${m.w}" height="${m.h}" controls autoplay muted loop playsinline>${
+      [s.shareVideo === 'smooth' && smooth, src, s.shareVideo !== 'smooth' && smooth].filter(Boolean).map((v) => `<source src="${v}">`).join('')}</video>`
     : `<a href="${src}"><img src="${src}" width="${m.w}" height="${m.h}" alt="${esc(m.name)}" fetchpriority="high"></a>`;
   const note = filler(m, s, base)(s.shareText);
   const name = esc(m.name);

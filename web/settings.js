@@ -1,5 +1,6 @@
 /* The settings page. Changes show straight away as a preview, and nothing is kept until Save. */
 import * as api from './api.js';
+import { embeds, forPasting } from './rules.js';
 import { FONTS, THEMES } from './themes.js';
 import { $, $$, ask, esc, icon, move, SPRING, toast } from './ui.js';
 
@@ -48,6 +49,7 @@ const TABS = {
   discord: ['Discord', () => `<div class="split"><div class="stack">
     ${toggle('embed', 'Show an embed', 'Off: your link shows just the picture, GIF or video. You can also right-click one file to change only that one.')}
     <div id="embed-options" class="stack">
+      ${choice('embedFor', 'Which files get it', [['all', 'Everything'], ['video', 'Only videos']], 'Only videos: images and GIFs show as just the picture.')}
       ${field('embedAuthor', 'Author line', 'Small text above the title. Leave any box empty to hide that line.')}
       ${field('embedSite', 'Site line')}${field('embedTitle', 'Title')}
       ${area('embedText', 'Description', '', 'rows="3" maxlength="500"')}
@@ -57,11 +59,12 @@ const TABS = {
       ${choice('embedImage', 'Picture', [['large', 'Large'], ['small', 'Small, on the side']])}
       ${toggle('embedDate', 'Send the upload date')}
     </div>
-    ${toggle('fastPreviews', 'Load faster in Discord', 'Sends Discord a lighter copy of big images and GIFs. Your originals stay untouched, and the page still shows them.')}</div>
+    ${toggle('fastPreviews', 'Load faster in Discord', 'Sends Discord a lighter copy of big images and GIFs. Your originals stay untouched, and the page still shows them.')}
+    ${choice('videoLink', 'Copied video links', [['plain', 'Normal'], ['name', 'Show the name'], ['hidden', 'Hide the link']], 'Discord always shows the address above a video. The last two copy it in a form that Discord shows as a name, or as a blank line. Paste those only in Discord: other apps and your browser show brackets.')}</div>
     <div class="discord" aria-label="Preview"><div class="msg-row"><i></i><div><b>You</b><a></a>
       <div class="card"><div><small class="site"></small><small class="author"></small><strong></strong><p></p></div><img alt=""></div><img class="bare" alt=""></div></div>
       <p class="note">Discord decides the final look. It also remembers a link for about 30 minutes, so test changes with a new upload.</p></div></div>`,
-  ['embed', 'embedAuthor', 'embedSite', 'embedTitle', 'embedText', 'embedColor', 'embedColorFrom', 'embedImage', 'embedDate', 'fastPreviews']],
+  ['embed', 'embedFor', 'embedAuthor', 'embedSite', 'embedTitle', 'embedText', 'embedColor', 'embedColorFrom', 'embedImage', 'embedDate', 'fastPreviews', 'videoLink']],
   links: ['Links', () => `
     ${field('publicUrl', 'Public address', 'The address friends use, such as https://i.example.com. Empty means whatever address you upload through. Discord only plays videos from https addresses.', 'type="url" placeholder="https://" pattern="https?:\\/\\/[^\\s\\/?#]+\\/*" title="Just the start of the address, such as https://i.example.com"')}
     ${choice('linkTo', 'Copied links open', [['page', 'A page'], ['file', 'Just the file']], 'Links straight to the file never show an embed in Discord.')}
@@ -69,10 +72,11 @@ const TABS = {
     ${field('maxMb', 'Biggest upload, in MB', '', 'type="number" min="1" max="102400" step="1" required')}
     <h2>The page people see</h2>
     ${choice('shareDownload', 'Download button', [['options', 'With format choices'], ['simple', 'Original only'], ['off', 'Hidden']], 'Format choices: PNG, JPG or WebP for images, and MP4 for GIFs.')}
+    ${choice('shareVideo', 'Videos play', [['smooth', 'The smooth version'], ['original', 'The original']], 'Very large videos have a smaller version that starts sooner. Downloads are always the original.')}
     ${toggle('shareInfo', 'Show the name and size')}
     ${toggle('shareCopy', 'Show a Copy link button')}
     ${field('shareText', 'Your own line of text', 'You can use {name}, {date}, {opens} and the others from the Discord tab.', 'maxlength="300"')}`,
-  ['linkTo', 'linkStyle', 'maxMb', 'shareDownload', 'shareInfo', 'shareCopy', 'shareText']],
+  ['linkTo', 'linkStyle', 'maxMb', 'shareVideo', 'shareDownload', 'shareInfo', 'shareCopy', 'shareText']],
   sharex: ['ShareX', () => `<p>Download the setup file and double-click it on your PC. ShareX adds this site as an upload destination, and your link is copied after each upload.</p>
     <button class="btn" data-act="sharex">${icon('down')}<b>Download ShareX file</b></button>
     <p>The file holds your private upload key, so don't share it. If it ever leaks, make a new key and download the file again.</p>
@@ -219,7 +223,8 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
   const showRange = (i) => { $('output', i.closest('label')).textContent = i.value + i.dataset.unit; };
 
   function discord(s) {
-    const m = sample();
+    const m = sample(s.embed && s.embedFor === 'video' ? 'video' : 'gif');
+    const full = m ? embeds({ ...m, embed: null }, s) : s.embed;
     const d = new Date(m?.created || Date.now()).toISOString();
     const words = { name: m?.name || 'My clip', site: s.siteName, size: m?.sizeText || '2.4 MB', dimensions: m ? `${m.w} × ${m.h}` : '800 × 450', width: m?.w || 800, height: m?.h || 450,
       type: (m?.ext || 'gif').toUpperCase(), kind: { image: 'Image', gif: 'GIF', video: 'Video' }[m?.kind || 'gif'], id: m?.id || 'x7Kp2Qa', opens: m?.opens || 0, date: d.slice(0, 10), time: d.slice(11, 16),
@@ -227,8 +232,9 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     const text = (t) => t.replace(/\{(\w+)\}/g, (all, k) => (Object.hasOwn(words, k) ? words[k] : all)).trim();
     const box = $('.discord', root);
     const card = $('.card', box);
-    $('a', box).textContent = words.link;
-    card.hidden = !s.embed;
+    const pasted = m ? forPasting(m, words.link, s) : words.link;
+    $('a', box).textContent = pasted === words.link ? pasted : pasted.slice(1, pasted.indexOf(']('));
+    card.hidden = !full;
     card.classList.toggle('small', s.embedImage === 'small' && m?.kind !== 'video');
     card.style.setProperty('--c', s.embedColorFrom === 'image' && m ? m.color : s.embedColor);
     $('.site', card).textContent = text(s.embedSite);
@@ -237,7 +243,7 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     $('p', card).textContent = text(s.embedText);
     const src = m && (m.kind === 'gif' ? api.file(m) : api.thumb(m));
     for (const img of $$('img', box)) {
-      img.hidden = !m || (img.classList.contains('bare') === s.embed);
+      img.hidden = !m || (img.classList.contains('bare') === full);
       if (m && img.getAttribute('src') !== src) img.src = src;
     }
   }

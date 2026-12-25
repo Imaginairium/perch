@@ -1,6 +1,7 @@
 import * as api from './api.js';
 import { createGrid } from './grid.js';
 import { closeMenu, openMenu } from './menu.js';
+import { embeds, forPasting } from './rules.js';
 import { createSettings, slidePill } from './settings.js';
 import { look } from './themes.js';
 import { $, $$, ask, copy, done, esc, fillIcons, icon, move, OUT, size, SPRING, toast } from './ui.js';
@@ -55,7 +56,7 @@ function paintLayout(s) {
 /* ---------- Files ---------- */
 let active; // the grid the open file came from
 const open = (from) => (id) => {
-  if (settings.onClick === 'copy') return copy(links(all.get(id)).share);
+  if (settings.onClick === 'copy') return copy(links(all.get(id)).paste);
   active = from();
   viewer.open(id);
 };
@@ -69,7 +70,8 @@ const links = (m) => {
   const link = `${settings.publicUrl || base}/${m.id}`;
   const file = `${link}.${m.ext}`;
   // a file set to show its embed needs the page link, whatever the general setting says
-  return { page: link, file, share: settings.linkTo === 'file' && m.embed !== true && !m.locked ? file : link };
+  const share = settings.linkTo === 'file' && m.embed !== true && !m.locked ? file : link;
+  return { page: link, file, share, paste: forPasting(m, share, settings) };
 };
 const viewer = createViewer($('#viewer'), {
   grid: () => active, links, onEdit: edit, onDelete: remove,
@@ -81,14 +83,14 @@ function fileMenu(from) {
   return (ids, x, y) => openMenu(x, y, ids.length > 1 ? itemsForMany(ids) : itemsFor(all.get(ids[0]), false, from));
 }
 function itemsFor(m, inViewer, from = () => active) {
-  const embeds = m.embed ?? settings.embed;
+  const full = embeds(m, settings);
   const link = links(m);
   const canCopyImage = m.kind === 'image' && window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem;
   return [
     !inViewer && { icon: 'files', label: 'Open', run: () => { active = from(); viewer.open(m.id); } },
     !api.demo && { icon: 'open', label: 'Open its page in a new tab', run: () => window.open(`/${m.id}`, '_blank', 'noopener') },
     null,
-    { icon: 'link', label: 'Copy link', run: () => copy(link.share) },
+    { icon: 'link', label: 'Copy link', run: () => copy(link.paste) },
     { icon: 'copy', label: 'Copy link to the file itself', run: () => copy(link.file) },
     { icon: 'code', label: 'Copy as Markdown', run: () => copy(`${m.kind === 'video' ? '' : '!'}[${m.name.replace(/[[\]]/g, '')}](${link.file})`, 'Markdown copied') },
     canCopyImage && { icon: 'files', label: 'Copy image', run: () => copyImage(m) },
@@ -98,7 +100,7 @@ function itemsFor(m, inViewer, from = () => active) {
     { icon: 'pencil', label: 'Rename…', run: () => rename(m) },
     { icon: 'heart', label: m.fav ? 'Remove from favorites' : 'Add to favorites', run: () => edit(m.id, { fav: !m.fav }) },
     null,
-    { icon: 'chat', label: 'Show embed in Discord', on: embeds, run: () => setEmbed([m], !embeds) },
+    { icon: 'chat', label: 'Show embed in Discord', on: full, run: () => setEmbed([m], !full) },
     { icon: 'lock', label: m.locked ? 'Change password…' : 'Lock with a password…', run: () => lock([m]) },
     m.locked && { icon: 'lock', label: 'Remove lock', run: () => unlock([m]) },
     m.kind === 'image' && (settings.backdrop === m.id
@@ -112,13 +114,13 @@ function itemsFor(m, inViewer, from = () => active) {
 function itemsForMany(ids) {
   const list = ids.map((id) => all.get(id));
   const faved = list.every((m) => m.fav);
-  const embeds = list.every((m) => m.embed ?? settings.embed);
+  const full = list.every((m) => embeds(m, settings));
   return [
     { icon: 'link', label: `Copy ${ids.length} links`, run: () => copyMany(ids) },
     { icon: 'down', label: `Download ${ids.length} files`, run: () => download(list) },
     null,
     { icon: 'heart', label: faved ? 'Remove from favorites' : 'Add to favorites', run: () => list.forEach((m) => edit(m.id, { fav: !faved })) },
-    { icon: 'chat', label: 'Show embeds in Discord', on: embeds, run: () => setEmbed(list, !embeds) },
+    { icon: 'chat', label: 'Show embeds in Discord', on: full, run: () => setEmbed(list, !full) },
     { icon: 'lock', label: 'Lock with a password…', run: () => lock(list) },
     list.some((m) => m.locked) && { icon: 'lock', label: 'Remove locks', run: () => unlock(list.filter((m) => m.locked)) },
     null,
@@ -139,7 +141,7 @@ $('#page-files').addEventListener('contextmenu', (e) => {
   ]);
 });
 
-const copyMany = (ids) => copy(ids.map((id) => links(all.get(id)).share).join('\n'), ids.length === 1 ? 'Link copied' : `${ids.length} links copied`);
+const copyMany = (ids) => copy(ids.map((id) => links(all.get(id)).paste).join('\n'), ids.length === 1 ? 'Link copied' : `${ids.length} links copied`);
 async function copyImage(m) {
   const png = async () => {
     const bitmap = await createImageBitmap(await (await fetch(api.file(m))).blob());
@@ -167,7 +169,7 @@ async function rename(m) {
   if (name && name !== m.name) edit(m.id, { name });
 }
 async function setEmbed(list, on) {
-  await Promise.all(list.map((m) => edit(m.id, { embed: on === settings.embed ? null : on })));
+  await Promise.all(list.map((m) => edit(m.id, { embed: on === embeds({ ...m, embed: null }, settings) ? null : on })));
   toast(on ? 'Discord will show the embed' : 'Discord will show just the file');
 }
 async function lock(list) {
@@ -412,9 +414,9 @@ const panel = createSettings($('#page-setup'), {
   apply,
   wallName: (id) => all.get(id)?.name,
   stats: () => ({ count: all.size, size: size([...all.values()].reduce((n, m) => n + m.size, 0)) }),
-  sample: () => {
+  sample: (kind) => {
     const list = [...all.values()].filter((m) => !m.locked).sort((a, b) => b.created - a.created);
-    const m = list.find((x) => x.kind === 'gif') || list[0];
+    const m = list.find((x) => x.kind === kind) || list[0];
     return m && { ...m, sizeText: size(m.size) };
   },
 });

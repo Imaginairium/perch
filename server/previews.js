@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { COPIES, newKey, settings } from './db.js';
-import { filePath, list, get } from './media.js';
+import { filePath, get, list, preparing } from './media.js';
 
 /* Lighter copies for Discord. It gives up on slow downloads (10 seconds) and big files (50 MB), and it
    only plays videos it can start right away. The original is never changed, and people still get it. */
@@ -79,6 +79,15 @@ const makeLane = () => {
 const fresh = makeLane();
 const older = makeLane();
 
+/* The gallery shows which files are still being made ready. */
+let announce = () => {};
+export const onPreparing = (fn) => { announce = fn; };
+async function showing(m, job) {
+  preparing.add(m.id);
+  announce(m.id);
+  try { return await job(); } finally { preparing.delete(m.id); announce(m.id); }
+}
+
 const making = new Map();
 /* Resolves to the lighter copy's file name, or null when the original is already fine. */
 function prepare(m, lane = fresh) {
@@ -97,7 +106,7 @@ async function make(m, lane) {
   if (await exists(fine)) return null;
   const tmp = path.join(COPIES, `.${newKey()}.${EXT[m.kind]}`);
   try {
-    const made = await { image: lightImage, gif: lightGif, video: lightVideo }[m.kind](m, tmp, lane);
+    const made = await { image: lightImage, gif: lightGif, video: lightVideo }[m.kind](m, tmp, (job) => showing(m, () => lane(job)));
     if (!get(m.id)) return null; // erased meanwhile
     if (made && (m.kind === 'video' || (await stat(tmp)).size < m.size * 0.8)) {
       await rename(tmp, out);
@@ -119,6 +128,11 @@ export async function forDiscord(m, ms) {
   const name = await Promise.race([prepare(m), new Promise((r) => { timer = setTimeout(r, ms, null); })]);
   clearTimeout(timer);
   return name ? { file: name, mime: MIME[m.kind], light: true } : original;
+}
+
+/* The copy for people to watch on the page, if there is one. It never makes anyone wait. */
+export async function readyVideo(m) {
+  return m.kind === 'video' && await exists(path.join(COPIES, lightName(m))) ? `/-/discord/${lightName(m)}` : null;
 }
 
 /* After an update or restart: finish what was interrupted, and get older videos and GIFs ready. */

@@ -102,7 +102,7 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
     const badge = m.kind === 'image' ? '' : m.kind === 'gif' ? 'GIF' : icon('play') + (m.duration ? clock(m.duration) : 'Video');
     el.innerHTML = `<button class="open"><img alt="" decoding="async" draggable="false"></button>
       ${table ? `<div class="cells"><b class="cap"></b><span>${kind}</span><span>${size(m.size)}</span><span>${m.w} × ${m.h}</span><span class="opens"></span><span>${new Date(m.created).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span></div>` : '<b class="cap"></b>'}
-      <span class="marks"><i class="is-locked">${icon('lock')}</i>${table || !badge ? '' : `<i class="tag">${badge}</i>`}<i class="fav">${icon('heart')}</i></span>
+      <span class="marks"><i class="wait" title="Getting ready for Discord"></i><i class="is-locked">${icon('lock')}</i>${table || !badge ? '' : `<i class="tag">${badge}</i>`}<i class="fav">${icon('heart')}</i></span>
       ${selectable ? `<button class="tick">${icon('check')}</button>` : ''}
       <button class="dots" tabindex="-1" aria-label="More options">${icon('more')}</button>`;
     el.querySelector('.open').style.setProperty('--tint', m.color);
@@ -119,6 +119,7 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
     el.querySelector('.open').setAttribute('aria-label', `Open ${m.name}`);
     el.querySelector('.cap').textContent = m.name;
     el.querySelector('.is-locked').hidden = !m.locked;
+    el.querySelector('.wait').hidden = !m.preparing;
     const opens = el.querySelector('.opens');
     if (opens) opens.textContent = m.opens === 1 ? '1 open' : `${m.opens} opens`;
     const tick = el.querySelector('.tick');

@@ -10,7 +10,9 @@ import { compress, FONT, FONT_DIR, indexPage, sendAsset } from './assets.js';
 import * as auth from './auth.js';
 import { COPIES, DATA, DEFAULTS, FILES, kv, newKey, saveSettings, settings, THUMBS, TMP } from './db.js';
 import * as media from './media.js';
-import { forDiscord, prepareOlder, prepareSoon } from './previews.js';
+import { backup } from './backup.js';
+import { forPasting } from '../web/rules.js';
+import { forDiscord, onPreparing, prepareOlder, prepareSoon, readyVideo } from './previews.js';
 import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.js';
 
 const root = path.join(import.meta.dirname, '..');
@@ -31,6 +33,7 @@ app.addHook('onSend', async (req, reply, payload) => {
   return compress(req, reply, payload);
 });
 app.setErrorHandler((err, req, reply) => {
+  if (err.code === 'ENOSPC') return reply.code(507).send({ error: 'The server ran out of disk space' });
   const code = err.statusCode || 500;
   if (code >= 500) req.log.error(err);
   reply.code(code).send({ error: code >= 500 ? 'Something went wrong on the server' : err.message });
@@ -48,7 +51,7 @@ const withLinks = (m, req) => {
   const page = `${base}/${m.id}`;
   const file = `${page}.${m.ext}`;
   return {
-    url: settings().linkTo === 'file' ? file : page,
+    url: forPasting(media.publicItem(m), settings().linkTo === 'file' ? file : page, settings()),
     page, file,
     thumbnail: `${base}/-/thumb/${m.id}.webp`,
     delete: `${base}/delete/${m.id}/${m.delete_key}`,
@@ -60,6 +63,7 @@ const listeners = new Set();
 const tell = (type, data) => {
   for (const res of listeners) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 };
+onPreparing((id) => { const m = media.getLive(id); if (m) tell('update', media.publicItem(m)); });
 setInterval(() => { for (const res of listeners) res.write(': still here\n\n'); }, 25000).unref();
 
 /* ---------- Website ---------- */
@@ -275,14 +279,16 @@ app.get('/:name', async (req, reply) => {
   if (!m || (ext && ext !== m.ext)) return notHere(reply);
   if (!auth.canSee(req, m)) return locked(m, reply);
   const range = req.headers.range;
-  if (req.method === 'GET' && (!range || range.startsWith('bytes=0-')) && !auth.isOwner(req)) media.countOpen(m.id);
   const discord = /Discordbot/i.test(req.headers['user-agent'] || '');
+  // Only people count, and once each: not Discord's previews, and not the picture inside a page that was counted already.
+  const inside = ext && String(req.headers.referer || '').endsWith(`/${m.id}`);
+  if (req.method === 'GET' && !discord && !inside && (!range || range.startsWith('bytes=0-')) && !auth.isOwner(req)) media.countOpen(m.id);
   const copy = discord ? await forDiscord(m, 5000) : null;
   // With embeds off, Discord gets the picture itself from the same link. Videos need the page's tags to play.
   const plain = !ext && discord && !wantsEmbed(m) && m.kind !== 'video';
   reply.header('cache-control', m.lock ? 'private, no-cache' : ASK);
   reply.header('vary', 'User-Agent');
-  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req), copy));
+  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req), copy, await readyVideo(m)));
   if (copy?.light) return reply.type(copy.mime).header('content-security-policy', RAW_CSP).sendFile(copy.file, COPIES, { cacheControl: false });
   return reply.type(m.mime).header('content-security-policy', RAW_CSP).sendFile(`${m.id}.${m.ext}`, FILES, { cacheControl: false });
 });
@@ -290,8 +296,11 @@ app.setNotFoundHandler((req, reply) =>
   req.url.startsWith('/api/') ? reply.code(404).send({ error: 'Not found' })
     : reply.code(404).type('text/html').send(messagePage('Not here', "This link doesn't lead to anything.")));
 
-await media.purge();
-setInterval(() => media.purge().catch((e) => app.log.error(e)), 36e5).unref();
+async function chores() {
+  try { backup(); await media.purge(); } catch (err) { app.log.error(err); } // a full disk must not stop the site
+}
+await chores();
+setInterval(chores, 36e5).unref();
 
 const port = Number(process.env.PORT || 3400);
 await app.listen({ port, host: process.env.HOST || '0.0.0.0' });

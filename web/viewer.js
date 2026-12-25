@@ -47,7 +47,10 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
       full = Object.assign(document.createElement('video'), { controls: true, autoplay: true, loop: m.duration < 30, playsInline: true });
       full.onplaying = () => full.classList.add('in');
       full.onloadeddata = () => full.classList.add('in');
-      full.onerror = () => { if (stage === el) el.classList.add('broken'); };
+      full.onerror = () => { // a kind of video this browser can't play: try the version made for Discord
+        if (api.smooth && !full.src.includes(api.smooth(m))) full.src = api.smooth(m);
+        else if (stage === el) el.classList.add('broken');
+      };
     } else {
       full = Object.assign(new Image(), { alt: m.name, draggable: false });
       full.onload = () => { full.classList.add('in'); low.style.opacity = 0; };
@@ -64,7 +67,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
     $('.name p', root).textContent = [
       `${item.w} × ${item.h}`, size(item.size), item.duration && clock(item.duration),
       new Date(item.created).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-      item.locked && 'locked',
+      item.locked && 'locked', item.preparing && 'getting ready for Discord',
       item.opens === 1 ? 'opened once' : item.opens ? `opened ${item.opens} times` : 'not opened yet',
     ].filter(Boolean).join('  ·  ');
     const fav = $('[data-do=fav]', root);
@@ -245,7 +248,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
 
   const act = {
     close, prev: () => go(-1), next: () => go(1),
-    link: () => copy(links(item).share),
+    link: () => copy(links(item).paste),
     fav: () => {
       onEdit(item.id, { fav: !item.fav });
       move($('[data-do=fav] svg', root), [{ transform: 'scale(.5)' }, { transform: 'scale(1)' }], 520, SPRING);

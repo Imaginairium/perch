@@ -107,6 +107,7 @@ const OPTIONS = {
   onClick: ['open', oneOf('open', 'copy')],
   // Discord
   embed: [true, bool],
+  embedFor: ['all', oneOf('all', 'video')],
   embedAuthor: ['', text(200)],
   embedSite: ['{site}', text(200)],
   embedTitle: ['{name}', text(200)],
@@ -116,11 +117,13 @@ const OPTIONS = {
   embedImage: ['large', oneOf('large', 'small')],
   embedDate: [false, bool],
   fastPreviews: [true, bool],
+  videoLink: ['plain', oneOf('plain', 'name', 'hidden')],
   // Links and the page they open
   linkTo: ['page', oneOf('page', 'file')],
   linkStyle: ['short', oneOf('short', 'long', 'words', 'date', 'name')],
   publicUrl: ['', (v) => v === '' || (text(200)(v) && /^https?:\/\/[^\s/?#"<>]+$/.test(v))],
   maxMb: [1024, whole(1, 102400)],
+  shareVideo: ['smooth', oneOf('smooth', 'original')],
   shareInfo: [true, bool],
   shareDownload: ['options', oneOf('options', 'simple', 'off')],
   shareCopy: [true, bool],

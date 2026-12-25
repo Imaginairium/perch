@@ -122,7 +122,8 @@ export const getLive = (id) => {
   return m && !m.deleted ? m : undefined;
 };
 export const list = () => db.prepare('SELECT * FROM media WHERE deleted IS NULL ORDER BY created DESC').all().map(publicItem);
-export const publicItem = ({ delete_key, deleted, mime, lock, ...m }) => ({ ...m, locked: Boolean(lock), fav: Boolean(m.fav), embed: m.embed === null ? null : Boolean(m.embed) });
+export const preparing = new Set(); // videos and GIFs whose Discord copy is being made right now
+export const publicItem = ({ delete_key, deleted, mime, lock, ...m }) => ({ ...m, preparing: preparing.has(m.id), locked: Boolean(lock), fav: Boolean(m.fav), embed: m.embed === null ? null : Boolean(m.embed) });
 
 export const setDeleted = (id, on) =>
   db.prepare('UPDATE media SET deleted = ? WHERE id = ?').run(on ? Date.now() : null, id);

@@ -272,6 +272,43 @@ test('big pictures and GIFs get a lighter copy for Discord, which can be turned 
   }
 });
 
+test('the embed can be for videos only, and one file can still differ', async () => {
+  await call('PATCH', '/api/settings', { body: { embedFor: 'video' } });
+  const p = await upload(await png(), 'pic.png');
+  const v = await upload(film('only.mp4', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'), 'only.mp4');
+  assert.equal((await as(BOT, p.page)).headers.get('content-type'), 'image/png');
+  assert.equal(tag(await (await as(BOT, v.page)).text(), 'og:title'), 'only on Perch');
+  await call('PATCH', `/api/items/${p.item.id}`, { body: { embed: true } });
+  assert.equal(tag(await (await as(BOT, p.page)).text(), 'og:title'), 'pic on Perch');
+  await call('PATCH', '/api/settings', { body: { embedFor: 'all' } });
+  const { opens } = (await (await call('GET', '/api/items')).json()).find((m) => m.id === p.item.id);
+  assert.equal(opens, 0); // Discord looking at a link is not a person opening it
+});
+
+test('video links can be copied so Discord shows a name or nothing', async () => {
+  const clip = film('named.mp4', '-pix_fmt', 'yuv420p', '-movflags', '+faststart');
+  await call('PATCH', '/api/settings', { body: { videoLink: 'name' } });
+  const v = await upload(clip, 'My [best] clip.mp4');
+  assert.equal(v.url, `[My best clip](${v.page})`);
+  const p = await upload(await png(), 'pic.png');
+  assert.equal(p.url, p.page); // Discord already hides these
+  await call('PATCH', '/api/settings', { body: { videoLink: 'hidden' } });
+  assert.equal((await upload(clip, 'x.mp4')).url.slice(0, 4), '[\u2800](');
+  await call('PATCH', '/api/settings', { body: { videoLink: 'plain' } });
+  assert.equal((await upload(clip, 'x.mp4')).url.slice(0, 4), 'http');
+});
+
+test('the page plays the smooth version when there is one', async () => {
+  const v = await upload(film('page.mp4', '-pix_fmt', 'yuv420p'), 'page.mp4');
+  await as(BOT, v.page); // waits until it is made
+  const sources = async () => [...(await (await fetch(v.page)).text()).matchAll(/<source src="([^"]+)"/g)].map((m) => m[1]);
+  const both = [`/-/discord/${v.item.id}.light.mp4`, `/${v.item.id}.mp4`];
+  assert.deepEqual(await sources(), both);
+  await call('PATCH', '/api/settings', { body: { shareVideo: 'original' } });
+  assert.deepEqual(await sources(), both.reverse());
+  await call('PATCH', '/api/settings', { body: { shareVideo: 'smooth' } });
+});
+
 test('a locked file needs its password everywhere', async () => {
   const u = await upload(await png(), 'secret plans.png');
   const lock = (password) => call('POST', `/api/items/${u.item.id}/lock`, { body: { password } });
