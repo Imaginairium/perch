@@ -153,12 +153,10 @@ import SwiftUI
     private func work(_ list: [PHAsset]) async throws {
         var queue = list.makeIterator()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            func more() {
-                guard blocker == nil, let asset = queue.next() else { return }
-                group.addTask { try await self.one(asset) }
+            for _ in 0..<3 { if let asset = queue.next() { group.addTask { try await self.one(asset) } } }
+            while try await group.next() != nil {
+                if blocker == nil, let asset = queue.next() { group.addTask { try await self.one(asset) } }
             }
-            for _ in 0..<3 { more() }
-            while try await group.next() != nil { more() }
         }
         try Task.checkCancellation()
     }

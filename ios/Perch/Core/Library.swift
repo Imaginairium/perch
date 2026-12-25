@@ -68,7 +68,7 @@ enum Filter: String, CaseIterable, Identifiable {
     private(set) var remoteBytes: Int64 = 0
 
     private struct Saved: Codable { var cursor: Int; var photos: [RemotePhoto] }
-    private static var file: URL { Folder.support.appendingPathComponent("photos.json") }
+    private nonisolated static var file: URL { Folder.support.appendingPathComponent("photos.json") }
 
     override private init() {
         super.init()
