@@ -59,6 +59,27 @@ name, or as a blank line. Paste those only in Discord. This also applies to link
 somewhere else. You can change where it leads later. **Settings → ShareX** has a second file that adds
 your site to ShareX as a URL shortener.
 
+## iPhone app
+
+The app backs up your camera roll to your own server, like iCloud Photos does to Apple's. It needs iOS 17 or later
+and Perch 0.8 or later. Download `Perch.ipa` from [Releases](https://github.com/Imaginairium/perch/releases) and sign
+it with your own Apple ID, using a tool such as SideStore or Sideloadly.
+
+1. Sign in with your site's address and password.
+2. Turn on **Back up this iPhone** on the Backup page. The first time, leave the app open on Wi-Fi with the charger in.
+3. Optional, but much faster: under **At home**, enter your server's address in the house, such as `192.168.1.5:3400`.
+
+What to know:
+
+- Photos go into a private library, apart from Files. It has a **Photos** page on the site, and nothing in it has a
+  public link. **Copy link** makes a copy in Files without the location, and that copy gets the link.
+- Originals are kept exactly: Live Photos with their clip, edited photos with the version before the edit, and raw files.
+- Each file is checked after it arrives. Big videos go in pieces and carry on after a lost connection.
+- Deleting a photo in Apple's Photos app never deletes it from Perch. After you delete one from Perch only, it isn't sent again.
+- iOS decides when an app may work in the background. If backups fall behind, open the app for a moment.
+- After **Free up space**, your server holds the only copy, so back up the whole `data` folder.
+- Changing your password signs phones out. **Settings → Account** lists them, and can sign out one that got lost.
+
 ## Locking a file
 
 Right-click a file and choose **Lock with a password**. The page, the file, its preview and its
@@ -90,4 +111,5 @@ visitor already saved can't be taken back, so lock a file before you share it.
 
 The page is plain HTML, CSS and JavaScript in `web/`, with no build step.
 `themes.js` lists the themes, `app.css` holds the styling, and `ui.js` holds the animation springs.
-Run `npm install`, then `npm run dev` (needs Node 24 and ffmpeg) or `npm test`.
+Run `npm install`, then `npm run dev` (needs Node 24, ffmpeg and libheif's `heif-convert`) or `npm test`.
+The iPhone app is in `ios/`, written in SwiftUI. `ios/test.sh` tries it in a simulator against a real server.
