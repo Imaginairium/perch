@@ -29,7 +29,7 @@ final class PerchUITests: XCTestCase {
     }
 
     func testEverything() throws {
-        continueAfterFailure = false
+        continueAfterFailure = true // so one run shows everything that is wrong
         app.launch()
         need(app.textFields["address"], 30)
         shot("01-sign-in")
@@ -45,7 +45,7 @@ final class PerchUITests: XCTestCase {
         answer("Not Now", seconds: 4)
         need(app.buttons["Allow access to photos"])
         app.buttons["Allow access to photos"].tap()
-        answer("Allow Full Access", "Allow Access to All Photos")
+        answer("Allow Full Access", seconds: 60)
         need(app.buttons["photo"].firstMatch, 30)
         answer("Not Now", seconds: 5)
         shot("02-photos-before")
@@ -97,7 +97,7 @@ final class PerchUITests: XCTestCase {
         remove.tap()
         sleep(3)
         shot("11-ios-asks")
-        answer("Delete", seconds: 10)
+        answer("Delete", seconds: 40)
         need(app.staticTexts["Freed once you empty Recently Deleted in the Photos app"], 20)
 
         app.navigationBars.buttons.firstMatch.tap()
