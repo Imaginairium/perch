@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { COPIES, newKey, settings } from './db.js';
-import { filePath, get, list, preparing } from './media.js';
+import { filePath, get, list, preparing, roomFor } from './media.js';
 
 /* Up to two extra copies of a file, only when it needs them. The original is never changed.
    "light": what Discord gets. It gives up on slow downloads (10 seconds) and big files (50 MB), so this
@@ -24,6 +24,23 @@ const stem = (m, what) => (what === 'light' && m.kind !== 'image' ? `${m.id}.lig
 const extOf = (m) => ({ image: 'webp', gif: 'gif', video: 'mp4' })[m.kind];
 const exists = (file) => stat(file).then(() => true, () => false);
 const ffmpeg = (args, timeout) => run('nice', ['-n', '15', 'ffmpeg', '-v', 'error', '-y', ...args], { timeout });
+/* The same, for long jobs: reports how far along it is. */
+function ffmpegSlow(m, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('nice', ['-n', '15', 'ffmpeg', '-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', ...args], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 36e5 });
+    let err = '';
+    child.stderr.on('data', (d) => { err = (err + d).slice(-500); });
+    child.stdout.on('data', (d) => {
+      const at = Number(/out_time_us=(\d+)(?![\s\S]*out_time_us=)/.exec(d)?.[1]) / 1e6;
+      const percent = Math.min(99, Math.floor((at / m.duration) * 100));
+      if (!(percent > preparing.get(m.id))) return;
+      preparing.set(m.id, percent);
+      announceProgress(m.id, percent);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || 'It took too long'))));
+  });
+}
 
 /* Videos start right away only if their index ("moov") comes before the picture data. */
 async function startsFast(file) {
@@ -52,10 +69,10 @@ async function look(file) {
     browsers: ['h264', 'vp8', 'vp9', 'av1'].includes(video.codec_name) && !/422|444/.test(video.pix_fmt) && (video.codec_name !== 'h264' || video.pix_fmt === 'yuv420p' || video.pix_fmt === 'yuvj420p'),
   };
 }
-const encode = (file, out, { px, crf, preset, kbit, audio }) => ffmpeg(['-i', file, '-map', '0:v:0', '-map', '0:a:0?',
+const encode = (m, file, out, { px, crf, preset, kbit, audio }) => ffmpegSlow(m, ['-i', file, '-map', '0:v:0', '-map', '0:a:0?',
   '-vf', `scale=w='min(${px},iw)':h='min(${px},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
   '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-maxrate', `${kbit}k`, '-bufsize', `${kbit * 2}k`, '-pix_fmt', 'yuv420p',
-  '-c:a', 'aac', '-b:a', `${audio}k`, '-ac', '2', '-movflags', '+faststart', out], 36e5);
+  '-c:a', 'aac', '-b:a', `${audio}k`, '-ac', '2', '-movflags', '+faststart', out]);
 
 async function webVideo(m, out, lane) {
   const file = filePath(m);
@@ -65,7 +82,7 @@ async function webVideo(m, out, lane) {
     return true;
   }
   if (browsers && m.ext !== 'mkv') return false;
-  await lane(() => encode(file, out, { px: 3840, crf: 18, preset: 'veryfast', kbit: 25000, audio: 192 }));
+  await lane(() => encode(m, file, out, { px: 3840, crf: 18, preset: 'veryfast', kbit: 25000, audio: 192 }));
   return true;
 }
 
@@ -76,7 +93,7 @@ async function lightVideo(m, out, lane) {
   const rate = Math.min(kbit, Math.floor((max * 0.9 * 8) / 1000 / (m.duration || 120)) - 128); // what keeps it under the limit
   if (rate < 300) return false; // too long to look like anything at that size
   const fits = rate < 1000 ? 854 : rate < 3500 ? 1280 : rate < 10000 ? 1920 : 2560; // fewer, cleaner pixels beat many smeared ones
-  await lane(() => encode(file, out, { px: Math.min(px, fits), crf, preset, kbit: rate, audio: 128 }));
+  await lane(() => encode(m, file, out, { px: Math.min(px, fits), crf, preset, kbit: rate, audio: 128 }));
   return true;
 }
 
@@ -106,21 +123,23 @@ const older = makeLane();
 
 /* The gallery shows which files are still being made ready. */
 let announce = () => {};
-export const onPreparing = (fn) => { announce = fn; };
+let announceProgress = () => {};
+export const onPreparing = (changed, progress) => { announce = changed; announceProgress = progress; };
 async function showing(m, job) {
-  preparing.add(m.id);
+  preparing.set(m.id, 0);
   announce(m.id);
   try { return await job(); } finally { preparing.delete(m.id); announce(m.id); }
 }
 
 const making = new Map();
+const failed = new Map();
 /* Resolves to the copy's file name, or null when none is needed. */
 function ensure(m, what, lane = fresh) {
   const key = stem(m, what);
   if (!making.has(key)) {
-    const job = make(m, what, key, lane).catch((err) => { console.error(`No ${what} copy of ${m.id}: ${err.message.slice(0, 500)}`); return undefined; });
+    const job = make(m, what, key, lane).catch((err) => { console.error(`No ${what} copy of ${m.id}: ${err.message.slice(0, 500)}`); failed.set(key, { id: m.id, why: err.full ? err.message : '' }); return undefined; });
     making.set(key, job);
-    job.then((name) => { if (name !== undefined) making.delete(key); }); // after a failure, don't try again until a restart
+    job.then((name) => { if (name !== undefined) making.delete(key); }); // after a failure, wait for a restart or "Try again"
   }
   return making.get(key);
 }
@@ -132,6 +151,7 @@ async function make(m, what, key, lane) {
   if (await exists(none)) return null;
   const tmp = path.join(COPIES, `.${newKey()}.${extOf(m)}`);
   try {
+    if (!(await roomFor(m.size, 1e9))) throw Object.assign(new Error('The disk is almost full.'), { full: true });
     const maker = what === 'web' ? webVideo : { image: lightImage, gif: lightGif, video: lightVideo }[m.kind];
     const made = await maker(m, tmp, (job) => showing(m, () => lane(job)));
     if (!get(m.id)) return null; // erased meanwhile
@@ -203,6 +223,16 @@ export async function prepareOlder() {
       }
     } while (again);
   } finally { working = false; }
+}
+/* For the Storage page. */
+export const work = () => ({
+  running: [...preparing].map(([id, percent]) => ({ id, percent, name: get(id)?.name || id })),
+  failed: [...failed.values()].filter((f) => get(f.id) && !get(f.id).deleted).map((f) => ({ ...f, name: get(f.id).name })),
+});
+export function retry() {
+  for (const key of failed.keys()) making.delete(key);
+  failed.clear();
+  return prepareOlder();
 }
 /* Half-made copies from before a restart. */
 export async function tidy() {

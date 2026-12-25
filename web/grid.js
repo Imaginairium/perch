@@ -113,13 +113,20 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
     refresh(el, m);
     return el;
   }
+  function waiting(el, percent) {
+    const ring = el.querySelector('.wait');
+    ring.hidden = percent === null || percent === undefined;
+    ring.classList.toggle('known', percent > 0);
+    ring.style.setProperty('--p', `${percent || 0}%`);
+    ring.title = `Getting ready for Discord${percent ? `: ${percent}%` : ''}`;
+  }
   function refresh(el, m) {
     el.classList.toggle('is-fav', m.fav);
     el.classList.toggle('picked', selected.has(m.id));
     el.querySelector('.open').setAttribute('aria-label', `Open ${m.name}`);
     el.querySelector('.cap').textContent = m.name;
     el.querySelector('.is-locked').hidden = !m.locked;
-    el.querySelector('.wait').hidden = !m.preparing;
+    waiting(el, m.preparing);
     const opens = el.querySelector('.opens');
     if (opens) opens.textContent = m.opens === 1 ? '1 open' : `${m.opens} opens`;
     const tick = el.querySelector('.tick');
@@ -329,6 +336,7 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
         move(root, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 420);
       } else relayout();
     },
+    waiting(id, percent) { if (shown.has(id)) waiting(shown.get(id), percent); },
     select(id) { if (!selected.has(id)) toggle(id); },
     clearSelection() { selected.clear(); syncSelection(); },
     selectAll() { items.forEach((m) => selected.add(m.id)); syncSelection(); },

@@ -1,6 +1,7 @@
 /* The settings page. Changes show straight away as a preview, and nothing is kept until Save. */
 import * as api from './api.js';
 import { embeds, forPasting } from './rules.js';
+import { createStorage, storageBody } from './storage.js';
 import { FONTS, THEMES } from './themes.js';
 import { $, $$, ask, esc, icon, move, SPRING, toast } from './ui.js';
 
@@ -78,9 +79,14 @@ const TABS = {
     ${toggle('shareCopy', 'Show a Copy link button')}
     ${field('shareText', 'Your own line of text', 'You can use {name}, {date}, {opens} and the others from the Discord tab.', 'maxlength="300"')}`,
   ['linkTo', 'linkStyle', 'maxMb', 'shareVideo', 'shareDownload', 'shareInfo', 'shareCopy', 'shareText']],
+  storage: ['Storage', () => `${storageBody}
+    ${field('trashDays', 'Keep deleted files for, in days', 'Their links stop working right away. After this they are erased for good.', 'type="number" min="1" max="90" step="1" required')}`,
+  ['trashDays']],
   sharex: ['ShareX', () => `<p>Download the setup file and double-click it on your PC. ShareX adds this site as an upload destination, and your link is copied after each upload.</p>
     <button class="btn" data-act="sharex">${icon('down')}<b>Download ShareX file</b></button>
-    <p>The file holds your private upload key, so don't share it. If it ever leaks, make a new key and download the file again.</p>
+    <button class="btn quiet" data-act="sharex-links">${icon('down')}<b>Download file for short links</b></button>
+    <p>The second file is optional. It adds this site as a URL shortener. In ShareX, choose it under Destinations → URL shortener.</p>
+    <p>Each file holds your private upload key, so don't share them. If one ever leaks, make a new key and download them again.</p>
     <button class="btn quiet" data-act="new-key">Make a new key</button>`],
   account: ['Account', () => `<p id="stats"></p>
     <form id="pass"><label class="field"><span>Current password</span><input type="password" id="pass-now" autocomplete="current-password" required></label>
@@ -99,7 +105,7 @@ export function slidePill(group) {
   p.style.height = `${on.offsetHeight}px`;
 }
 
-export function createSettings(root, { get, defaults, apply, stats, sample, wallName }) {
+export function createSettings(root, { get, defaults, apply, stats, sample, wallName, onRestore }) {
   let tab = 'look';
   let base = location.origin;
   let version = '';
@@ -254,6 +260,7 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
     discard,
     review,
     sharex: () => api.downloadSharex(),
+    'sharex-links': () => api.downloadSharex(true),
     'new-key': async () => {
       if (!(await ask({ title: 'Make a new key?', text: 'ShareX files you already installed will stop working.', ok: 'Make a new key' }))) return;
       await api.newKey();
@@ -304,7 +311,7 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
       if (both) toast('Copied links will open a page, so the embed can show');
       return stage({ [t.dataset.toggle]: t.checked, ...(both && { linkTo: 'page' }) });
     }
-    if (t.dataset.text) stage({ [t.dataset.text]: t.dataset.text === 'maxMb' ? Number(t.value) : t.value });
+    if (t.dataset.text) stage({ [t.dataset.text]: ['maxMb', 'trashDays'].includes(t.dataset.text) ? Number(t.value) : t.value });
   });
   addEventListener('keydown', (e) => {
     if (root.hidden || e.key !== 's' || !(e.ctrlKey || e.metaKey)) return;
@@ -321,10 +328,12 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
   });
   addEventListener('resize', () => { if (!root.hidden) $$('.seg, #tabs', root).forEach(slidePill); });
 
+  const storage = createStorage($('[data-panel=storage]', root), { onRestore });
   function show(next = tab) {
     const moved = next !== tab;
     tab = next;
     fill();
+    if (tab === 'storage') storage.refresh();
     if (moved) {
       scrollTo({ top: 0 });
       move($(`[data-panel=${tab}]`, root), [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 460);

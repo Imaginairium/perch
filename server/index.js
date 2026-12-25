@@ -2,17 +2,19 @@ import Fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import serveStatic from '@fastify/static';
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream, readFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, readFileSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { compress, FONT, FONT_DIR, indexPage, sendAsset } from './assets.js';
 import * as auth from './auth.js';
 import { COPIES, DATA, DEFAULTS, FILES, kv, newKey, saveSettings, settings, THUMBS, TMP } from './db.js';
+import { addLink, countLink, editLink, getLink, listLinks, removeLink } from './links.js';
 import * as media from './media.js';
-import { backup } from './backup.js';
+import { backup, backupNow } from './backup.js';
 import { forPasting } from '../web/rules.js';
-import { copyFile, forDiscord, onPreparing, prepareOlder, prepareSoon, tidy, versions } from './previews.js';
+import { copyFile, forDiscord, onPreparing, prepareOlder, prepareSoon, retry, tidy, versions } from './previews.js';
+import { status } from './status.js';
 import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.js';
 
 const root = path.join(import.meta.dirname, '..');
@@ -63,7 +65,10 @@ const listeners = new Set();
 const tell = (type, data) => {
   for (const res of listeners) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 };
-onPreparing((id) => { const m = media.getLive(id); if (m) tell('update', media.publicItem(m)); });
+onPreparing(
+  (id) => { const m = media.getLive(id); if (m) tell('update', media.publicItem(m)); },
+  (id, percent) => tell('progress', { id, percent }),
+);
 setInterval(() => { for (const res of listeners) res.write(': still here\n\n'); }, 25000).unref();
 
 /* ---------- Website ---------- */
@@ -102,7 +107,16 @@ app.post('/api/login', async (req, reply) => {
 });
 
 /* ---------- Uploads ---------- */
+const arrived = new Map(); // upload id from the browser -> file id, for the last few hundred
 app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
+  // A browser that lost the connection sends the same file again. If the first try did arrive, use that one.
+  const again = String(req.headers['x-upload-id'] || '').slice(0, 64);
+  const known = arrived.has(again) && media.getLive(arrived.get(again));
+  if (known) { req.raw.resume(); return { ...withLinks(known, req), item: media.publicItem(known) }; }
+  if (!(await media.roomFor(Number(req.headers['content-length']) || 0))) {
+    req.raw.resume(); // let it finish sending, so the message gets through
+    return reply.code(507).send({ error: 'The server is almost out of disk space, so nothing was saved' });
+  }
   const limit = settings().maxMb * 1024 * 1024;
   let item;
   for await (const part of req.files({ limits: { fileSize: limit, files: 1 } })) {
@@ -116,9 +130,16 @@ app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
     }
   }
   if (!item) return reply.code(400).send({ error: 'No file was sent' });
+  if (again) arrived.set(again, item.id);
+  if (arrived.size > 300) arrived.delete(arrived.keys().next().value);
   prepareSoon(item);
   tell('add', media.publicItem(item));
   return { ...withLinks(item, req), item: media.publicItem(item) };
+});
+
+app.post('/api/shorten', { preHandler: auth.uploader }, (req) => {
+  const link = addLink(req.body || {});
+  return { ...link, to: link.url, url: `${baseUrl(req)}/${link.id}` };
 });
 
 /* The delete link ShareX keeps. Opening it asks first, so link previews can't delete anything. */
@@ -184,6 +205,23 @@ app.register(async (api) => {
     return { ok: true };
   });
 
+  api.get('/links', () => listLinks());
+  api.patch('/links/:id', (req, reply) => (getLink(req.params.id) ? editLink(req.params.id, req.body?.url) : reply.code(404).send({ error: 'That link is gone' })));
+  api.delete('/links/:id', (req) => { removeLink(req.params.id); return { ok: true }; });
+  api.post('/erase', async (req) => {
+    for (const id of ids(req)) await media.erase(media.get(id)); // only touches files already in the trash
+    return { ok: true };
+  });
+  api.get('/status', async () => ({ ...(await status()), low: !(await media.roomFor()) }));
+  api.post('/retry', () => { retry().catch((e) => app.log.error(e)); return { ok: true }; });
+  api.get('/backup', (req, reply) => {
+    const file = backupNow();
+    const stream = createReadStream(file);
+    stream.on('close', () => rmSync(file, { force: true }));
+    return reply.type('application/octet-stream').header('cache-control', 'no-store')
+      .header('content-disposition', `attachment; filename="perch-${new Date().toISOString().slice(0, 10)}.db"`).send(stream);
+  });
+
   api.get('/events', (req, reply) => {
     reply.hijack();
     const res = reply.raw;
@@ -215,7 +253,13 @@ app.register(async (api) => {
       DeletionURL: '{json:delete}',
       ErrorMessage: '{json:error}',
     };
-    reply.header('content-disposition', 'attachment; filename="perch.sxcu"').header('cache-control', 'no-store');
+    if (req.query.for === 'links') {
+      Object.assign(config, {
+        Name: `${config.Name} links`, DestinationType: 'URLShortener', RequestURL: `${base}/api/shorten`,
+        Body: 'FormURLEncoded', Arguments: { url: '{input}' }, ThumbnailURL: undefined, DeletionURL: undefined, FileFormName: undefined,
+      });
+    }
+    reply.header('content-disposition', `attachment; filename="perch${req.query.for === 'links' ? '-links' : ''}.sxcu"`).header('cache-control', 'no-store');
     return reply.type('application/octet-stream').send(JSON.stringify(config, null, 2));
   });
   api.post('/new-key', () => { kv.set('uploadKey', newKey()); return { ok: true }; });
@@ -241,7 +285,7 @@ const notHere = (reply) => reply.code(404).type('text/html').send(messagePage('N
 
 app.get('/-/thumb/:file', (req, reply) => {
   const id = req.params.file.replace(/\.webp$/, '');
-  const m = media.getLive(id);
+  const m = auth.isOwner(req) ? media.get(id) : media.getLive(id); // you can see what's in your trash
   if (!m || !auth.canSee(req, m)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
   return reply.header('cache-control', auth.isOwner(req) ? 'private, max-age=31536000, immutable' : ASK).sendFile(`${id}.webp`, THUMBS, { cacheControl: false });
 });
@@ -288,6 +332,11 @@ app.get('/-/watch/:id', async (req, reply) => {
 });
 app.get('/:name', async (req, reply) => {
   const [, id, ext] = /^([\w-]+?)(?:\.(\w+))?$/.exec(req.params.name) || [];
+  const link = id && !ext && getLink(id);
+  if (link) {
+    if (req.method === 'GET' && !auth.isOwner(req) && !/Discordbot/i.test(req.headers['user-agent'] || '')) countLink(id);
+    return reply.header('cache-control', 'no-store').redirect(link.url, 302);
+  }
   const m = id && media.getLive(id);
   if (!m || (ext && ext !== m.ext)) return notHere(reply);
   if (!auth.canSee(req, m)) return locked(m, reply);

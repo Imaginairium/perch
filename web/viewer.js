@@ -2,7 +2,7 @@
 import * as api from './api.js';
 import { $, calm, clock, copy, done, esc, GLIDE, icon, move, OUT, size, SPRING } from './ui.js';
 
-export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
+export function createViewer(root, { grid, links, onEdit, onDelete, onMenu, onCopy }) {
   let item = null;
   let stage = null; // the element holding the picture
   let zoom = null;
@@ -64,7 +64,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
     $('.name p', root).textContent = [
       `${item.w} × ${item.h}`, size(item.size), item.duration && clock(item.duration),
       new Date(item.created).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-      item.locked && 'locked', item.preparing && 'getting ready for Discord',
+      item.locked && 'locked', item.preparing !== null && item.preparing !== undefined && `getting ready for Discord${item.preparing ? `: ${item.preparing}%` : ''}`,
       item.opens === 1 ? 'opened once' : item.opens ? `opened ${item.opens} times` : 'not opened yet',
     ].filter(Boolean).join('  ·  ');
     const fav = $('[data-do=fav]', root);
@@ -245,7 +245,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
 
   const act = {
     close, prev: () => go(-1), next: () => go(1),
-    link: () => copy(links(item).paste),
+    link: () => onCopy([item.id]),
     fav: () => {
       onEdit(item.id, { fav: !item.fav });
       move($('[data-do=fav] svg', root), [{ transform: 'scale(.5)' }, { transform: 'scale(1)' }], 520, SPRING);

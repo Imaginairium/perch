@@ -18,6 +18,7 @@ const PATHS = {
   table: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  jump: '<path d="M4 17v-3a4 4 0 0 1 4-4h11M15 6l4 4-4 4"/>',
   open: '<path d="M14 5h5v5M19 5l-8 8M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M5 15a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1"/>',
   code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
@@ -82,7 +83,7 @@ export function toast(text, { action, onAction, bad, ms = 3200 } = {}) {
   setTimeout(close, ms);
 }
 
-export async function copy(text, label = 'Link copied') {
+export async function copy(text, label = 'Link copied', ms) {
   try {
     await navigator.clipboard.writeText(text);
   } catch { // browsers only allow the modern way on https, so plain http addresses need this one
@@ -97,17 +98,17 @@ export async function copy(text, label = 'Link copied') {
     back?.focus();
     if (!ok) return toast(text, { ms: 9000 });
   }
-  toast(label);
+  toast(label, { ms });
 }
 
 /* A small question box. Resolves to the typed text, true for a plain question, 'other' for the
    extra button, or null if closed. `body` is ready-made HTML. */
-export function ask({ title, text = '', label, value = '', type = 'text', ok = 'Save', no = 'Cancel', other, body = '', bad }) {
+export function ask({ title, text = '', label, value = '', type = 'text', ok = 'Save', no = 'Cancel', other, body = '', bad, max = 200 }) {
   return new Promise((resolve) => {
     const box = document.createElement('dialog');
     box.className = 'ask';
     box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text && `<p>${esc(text)}</p>`}${body}
-      ${label ? `<input id="ask-value" type="${type}" aria-label="${esc(label)}" placeholder="${esc(label)}" maxlength="200" autocomplete="${type === 'password' ? 'new-password' : 'off'}" required>` : ''}
+      ${label ? `<input id="ask-value" type="${type}" aria-label="${esc(label)}" placeholder="${esc(label)}" maxlength="${max}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" required>` : ''}
       <div><button class="btn quiet" value="no" formnovalidate>${esc(no)}</button>${other ? `<button class="btn quiet" value="other" formnovalidate>${esc(other)}</button>` : ''}<button class="btn ${bad ? 'danger' : ''}" value="yes">${esc(ok)}</button></div></form>`;
     document.body.append(box);
     const input = $('input', box);

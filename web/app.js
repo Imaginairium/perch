@@ -2,6 +2,7 @@ import * as api from './api.js';
 import { createGrid } from './grid.js';
 import { closeMenu, openMenu } from './menu.js';
 import { embeds, forPasting } from './rules.js';
+import { createLinks } from './links.js';
 import { createSettings, slidePill } from './settings.js';
 import { look } from './themes.js';
 import { $, $$, ask, copy, done, esc, fillIcons, icon, move, OUT, size, SPRING, toast } from './ui.js';
@@ -56,7 +57,7 @@ function paintLayout(s) {
 /* ---------- Files ---------- */
 let active; // the grid the open file came from
 const open = (from) => (id) => {
-  if (settings.onClick === 'copy') return copy(links(all.get(id)).paste);
+  if (settings.onClick === 'copy') return copyMany([id]);
   active = from();
   viewer.open(id);
 };
@@ -74,7 +75,7 @@ const links = (m) => {
   return { page: link, file, share, paste: forPasting(m, share, settings) };
 };
 const viewer = createViewer($('#viewer'), {
-  grid: () => active, links, onEdit: edit, onDelete: remove,
+  grid: () => active, links, onEdit: edit, onDelete: remove, onCopy: copyMany,
   onMenu: (m, x, y) => openMenu(x, y, itemsFor(all.get(m.id), true)),
 });
 
@@ -90,7 +91,7 @@ function itemsFor(m, inViewer, from = () => active) {
     !inViewer && { icon: 'files', label: 'Open', run: () => { active = from(); viewer.open(m.id); } },
     !api.demo && { icon: 'open', label: 'Open its page in a new tab', run: () => window.open(`/${m.id}`, '_blank', 'noopener') },
     null,
-    { icon: 'link', label: 'Copy link', run: () => copy(link.paste) },
+    { icon: 'link', label: 'Copy link', run: () => copyMany([m.id]) },
     { icon: 'copy', label: 'Copy link to the file itself', run: () => copy(link.file) },
     { icon: 'code', label: 'Copy as Markdown', run: () => copy(`${m.kind === 'video' ? '' : '!'}[${m.name.replace(/[[\]]/g, '')}](${link.file})`, 'Markdown copied') },
     canCopyImage && { icon: 'files', label: 'Copy image', run: () => copyImage(m) },
@@ -137,11 +138,18 @@ $('#page-files').addEventListener('contextmenu', (e) => {
     null,
     ...VIEWS.map(([v, label]) => ({ icon: v, label: `Show as ${label.toLowerCase()}`, on: settings.view === v, run: () => change({ view: v }) })),
     null,
+    { icon: 'trash', label: 'Open the trash', run: () => { panel.show('storage'); location.hash = 'setup'; } },
     { icon: 'sliders', label: 'Layout settings', run: () => { panel.show('layout'); location.hash = 'setup'; } },
   ]);
 });
 
-const copyMany = (ids) => copy(ids.map((id) => links(all.get(id)).paste).join('\n'), ids.length === 1 ? 'Link copied' : `${ids.length} links copied`);
+function copyMany(ids) {
+  const list = ids.map((id) => all.get(id)).filter(Boolean);
+  const text = list.length === 1 ? 'Link copied' : `${list.length} links copied`;
+  const busy = list.filter((m) => typeof m.preparing === 'number' && !m.locked); // Discord remembers what it sees first
+  const wait = busy.length && `${text}. ${busy.length === 1 ? 'The' : 'Some'} Discord ${busy.length === 1 ? 'copy is' : 'copies are'} still being made${busy.length === 1 && busy[0].preparing ? ` (${busy[0].preparing}%)` : ''}, so wait a little before you send ${list.length === 1 ? 'it' : 'them'}.`;
+  return copy(list.map((m) => links(m).paste).join('\n'), wait || text, wait ? 6500 : undefined);
+}
 async function copyImage(m) {
   const png = async () => {
     const bitmap = await createImageBitmap(await (await fetch(api.file(m))).blob());
@@ -187,8 +195,10 @@ async function setLock(list, password, message) {
   } catch (err) { toast(err.message, { bad: true }); }
 }
 
+const shortLinks = createLinks($('#page-links'), { base: () => settings.publicUrl || base });
+
 /* ---------- Pages ---------- */
-const PAGES = { home: ['page-home'], files: ['page-files', 'Files'], favorites: ['page-files', 'Favorites'], setup: ['page-setup'] };
+const PAGES = { home: ['page-home'], files: ['page-files', 'Files'], favorites: ['page-files', 'Favorites'], links: ['page-links'], setup: ['page-setup'] };
 const scrolls = {};
 function go() {
   const next = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : settings.startPage;
@@ -210,6 +220,7 @@ function go() {
   grid.clearSelection();
   update(before === id);
   if (page === 'setup') panel.show();
+  if (page === 'links') shortLinks.refresh();
   if (id === 'page-files') { slidePill($('#filters')); slidePill($('#views')); }
   scrollTo({ top: scrolls[page] || 0, behavior: 'instant' });
   if (before !== id) move($(`#${id}`), [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 460);
@@ -244,7 +255,7 @@ function update(animate = true) {
   const bytes = every.reduce((n, m) => n + m.size, 0);
   $('#used').textContent = `${every.length} ${every.length === 1 ? 'file' : 'files'}, ${size(bytes)}`;
   if (page === 'home') return home(every, bytes, animate);
-  if (page === 'setup') return;
+  if (page === 'setup' || page === 'links') return;
   const q = query.toLowerCase();
   const list = every
     .filter((m) => (page !== 'favorites' || m.fav) && (filter === 'all' || (filter === 'locked' ? m.locked : m.kind === filter)) && (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase() === q))
@@ -321,10 +332,17 @@ async function remove(ids) {
     kept.forEach(add);
     return toast(err.message, { bad: true });
   }
-  toast(kept.length === 1 ? 'Deleted' : `Deleted ${kept.length} files`, {
+  toast(kept.length === 1 ? 'Moved to the trash' : `Moved ${kept.length} files to the trash`, {
     action: 'Undo', ms: 8000,
     onAction: () => api.restore(ids).then(() => { kept.forEach(add); paintLayout(settings); }, (err) => toast(err.message, { bad: true })),
   });
+}
+function progress({ id, percent }) { // often, so only touch the one tile
+  const m = all.get(id);
+  if (!m) return;
+  m.preparing = percent;
+  for (const g of [grid, recent]) g.waiting(id, percent);
+  viewer.changed(m);
 }
 /* Save settings from outside the Settings page. */
 async function change(patch) {
@@ -376,23 +394,41 @@ function send(files) {
   }
   while (running < 3 && queue.length) next();
 }
+let sent = []; // finished since the queue was last empty
 async function next() {
   const job = queue.shift();
   if (!job) return;
   running++;
   const [f, row] = job;
-  try {
-    const m = await api.upload(f, f.name || 'Pasted image.png', (p) => {
-      $('i', row).style.transform = `scaleX(${p})`;
-      $('em', row).textContent = p < 1 ? `${Math.round(p * 100)}%` : 'Finishing';
-    });
-    add(m);
-    done(move(row, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.95)' }], 220, OUT, { fill: 'forwards' })).then(() => row.remove());
-  } catch (err) {
-    row.remove();
-    toast(`${f.name || 'Pasted image'}: ${err.message}`, { bad: true, ms: 7000 });
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, '0')).join('');
+  const name = f.name || 'Pasted image.png';
+  for (let tries = 0; ; tries++) {
+    try {
+      const m = await api.upload(f, name, (p) => {
+        $('i', row).style.transform = `scaleX(${p})`;
+        $('em', row).textContent = p < 1 ? `${Math.round(p * 100)}%` : 'Finishing';
+      }, id);
+      add(m);
+      sent.push(m.id);
+      done(move(row, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.95)' }], 220, OUT, { fill: 'forwards' })).then(() => row.remove());
+      break;
+    } catch (err) {
+      if (err.dropped && tries < 3) { // a short hiccup: wait a little longer each time
+        $('em', row).textContent = 'Connection lost, trying again';
+        await new Promise((r) => { setTimeout(r, 2000 * 2 ** tries); });
+        continue;
+      }
+      row.remove();
+      toast(`${name}: ${err.message}`, { bad: true, ms: 15000, ...(err.dropped && { action: 'Try again', onAction: () => send([f]) }) });
+      break;
+    }
   }
   running--;
+  if (!running && !queue.length && sent.length) {
+    const ids = sent;
+    sent = [];
+    toast(ids.length === 1 ? 'Uploaded' : `Uploaded ${ids.length} files`, { action: ids.length === 1 ? 'Copy link' : 'Copy links', ms: 8000, onAction: () => copyMany(ids) });
+  }
   next();
 }
 $('#pick').addEventListener('click', () => $('#files-input').click());
@@ -412,6 +448,7 @@ const panel = createSettings($('#page-setup'), {
   get: () => settings,
   defaults: () => defaults,
   apply,
+  onRestore: () => load(false).catch(() => {}),
   wallName: (id) => all.get(id)?.name,
   stats: () => ({ count: all.size, size: size([...all.values()].reduce((n, m) => n + m.size, 0)) }),
   sample: (kind) => {
@@ -478,7 +515,7 @@ async function start() {
   paintLayout(settings);
   go();
   document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));
-  api.listen({ add, update: changed, remove: ({ ids }) => gone(ids), resync: () => load(true).catch(() => {}) });
+  api.listen({ progress, add, update: changed, remove: ({ ids }) => gone(ids), resync: () => load(true).catch(() => {}) });
 }
 fillIcons();
 start().catch((err) => toast(err.message, { bad: true, ms: 10000 }));

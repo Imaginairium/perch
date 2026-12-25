@@ -47,6 +47,12 @@ Discord hides the address above a lone picture, but never above a video, and a s
 **Copied video links** works around it by copying `[name](address)`, which Discord shows as just the
 name, or as a blank line. Paste those only in Discord. This also applies to links ShareX copies.
 
+## Short links
+
+**Links** in the menu makes an address such as `https://i.example.com/my-link` that sends people
+somewhere else. You can change where it leads later. **Settings → ShareX** has a second file that adds
+your site to ShareX as a URL shortener.
+
 ## Locking a file
 
 Right-click a file and choose **Lock with a password**. The page, the file, its preview and its
@@ -62,10 +68,13 @@ visitor already saved can't be taken back, so lock a file before you share it.
   the Files page, and “Use as background”, save right away.
 - Once a day the list of files, links and settings is copied to `data/backups`, for the last 7 days. The
   uploads themselves are not copied there, so still back up the whole `data` folder now and then.
-- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.5.0`.
+- To put a backup of the list back: stop the stack, delete `perch.db-wal` and `perch.db-shm` in `data` if they are
+  there, copy the backup over `data/perch.db`, and start it again.
+- Uploads are refused when less than about 300 MB is free, because a full disk can damage the database.
+- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.6.0`.
 - To build it yourself instead of downloading it, use `compose.build.yaml`.
 - Files are stored and served exactly as you sent them, including any location info in phone photos.
-- Deleted files stop working at once. They are erased a day later, so Undo can work.
+- Deleted files stop working at once and wait in the trash (**Settings → Storage**) for 7 days, or as long as you choose.
 - If custom CSS breaks the page, open the site with `?safe` at the end of the address.
 - Forgot the password? Run
   `docker compose exec -u 1000 perch node server/set-password.js "a new password"`.

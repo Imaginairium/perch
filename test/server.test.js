@@ -391,6 +391,65 @@ test('links made from names and dates are safe and unique', async () => {
   await call('PATCH', '/api/settings', { body: { linkStyle: 'short' } });
 });
 
+test('short links lead elsewhere, count people, and never clash with files', async () => {
+  const make = async (body, headers = { authorization: `Bearer ${key}` }) => {
+    const res = await fetch(`${site}/api/shorten`, { method: 'POST', body: new URLSearchParams(body), headers }); // the way ShareX sends it
+    return { status: res.status, ...(await res.json()) };
+  };
+  assert.equal((await make({ url: 'https://example.com' }, {})).status, 401);
+  const l = await make({ url: 'https://example.com/a?b=1&c=2#d' });
+  assert.equal(l.url, `${site}/${l.id}`);
+  const go = await as({}, l.url);
+  assert.deepEqual([go.status, go.headers.get('location')], [302, 'https://example.com/a?b=1&c=2#d']);
+  await as(BOT, l.url);
+  assert.equal((await make({ url: 'example.com/page', name: 'My-Link' })).to, 'https://example.com/page');
+  const file = await upload(await png(), 'x.png');
+  for (const name of ['My-Link', file.item.id]) assert.equal((await make({ url: 'https://example.com', name })).status, 409, name);
+  for (const name of ['api', 'a/b', 'a.png', 'x'.repeat(61)]) assert.equal((await make({ url: 'https://example.com', name })).status, 400, name);
+  for (const url of ['', 'javascript:alert(1)', 'data:text/html,x', 'ftp://example.com', 'nonsense']) assert.equal((await make({ url })).status, 400, url);
+  assert.equal((await call('PATCH', '/api/links/My-Link', { body: { url: 'https://example.org' } })).status, 200);
+  assert.equal((await as({}, `${site}/My-Link`)).headers.get('location'), 'https://example.org/');
+  const list = await (await call('GET', '/api/links')).json();
+  assert.deepEqual(list.map((x) => [x.id, x.opens]), [['My-Link', 1], [l.id, 1]]);
+  await call('DELETE', '/api/links/My-Link');
+  assert.equal((await as({}, `${site}/My-Link`)).status, 404);
+  assert.equal((await fetch(`${site}/api/links`)).status, 401);
+  const x = await (await call('GET', '/api/sharex?for=links')).json();
+  assert.deepEqual([x.DestinationType, x.Body, x.Arguments.url, x.RequestURL], ['URLShortener', 'FormURLEncoded', '{input}', `${site}/api/shorten`]);
+});
+
+test('the trash can be looked through, emptied and restored', async () => {
+  const [a, b, c] = [await upload(await png(), 'a.png'), await upload(await png(), 'b.png'), await upload(await png(), 'c.png')];
+  await call('POST', '/api/delete', { body: { ids: [a.item.id, b.item.id] } });
+  const status = async () => (await call('GET', '/api/status')).json();
+  const s = await status();
+  assert.ok(s.free > 0 && s.total > s.free && s.originals > 0 && s.backup);
+  assert.ok([a, b].every((u) => s.trash.some((t) => t.id === u.item.id)));
+  assert.equal((await call('GET', `/-/thumb/${a.item.id}.webp`)).status, 200); // only for you
+  assert.equal((await fetch(a.thumbnail)).status, 404);
+  await call('POST', '/api/erase', { body: { ids: [a.item.id, c.item.id] } });
+  assert.equal((await fetch(c.file)).status, 200); // not in the trash, so not erased
+  assert.ok(!(await status()).trash.some((t) => t.id === a.item.id));
+  assert.ok(!readdirSync(path.join(dir, 'data/files')).includes(`${a.item.id}.png`));
+  await call('POST', '/api/restore', { body: { ids: [b.item.id] } });
+  assert.equal((await fetch(b.file)).status, 200);
+});
+
+test('a repeated upload after a lost connection is not saved twice', async () => {
+  const headers = { authorization: `Bearer ${key}`, 'x-upload-id': 'same-one' };
+  const one = await upload(await png(), 'once.png', headers);
+  assert.equal((await upload(await png(), 'once.png', headers)).item.id, one.item.id);
+});
+
+test('a backup can be downloaded, by you only', async () => {
+  assert.equal((await fetch(`${site}/api/backup`)).status, 401);
+  const res = await call('GET', '/api/backup');
+  assert.match(res.headers.get('content-disposition'), /perch-\d{4}-\d\d-\d\d\.db/);
+  assert.match(Buffer.from(await res.arrayBuffer()).toString('latin1', 0, 15), /^SQLite format 3/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(readdirSync(path.join(dir, 'data/tmp')), []);
+});
+
 test('a new key retires the old one, and guessing passwords gets locked out', async () => {
   await call('POST', '/api/new-key', { body: {} });
   assert.equal((await upload(await png(), 'a.png')).status, 401);

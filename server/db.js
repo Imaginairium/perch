@@ -46,6 +46,7 @@ db.exec(`
 const UPGRADES = [
   'ALTER TABLE media ADD COLUMN embed INTEGER', // per-file Discord choice: null = same as Settings, 1 = embed, 0 = just the file
   'ALTER TABLE media ADD COLUMN lock TEXT', // password lock: null, or { salt, hash, token } as JSON
+  'CREATE TABLE links (id TEXT PRIMARY KEY, url TEXT NOT NULL, opens INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)', // short links
 ];
 const { user_version: level } = db.prepare('PRAGMA user_version').get();
 if (level < UPGRADES.length) {
@@ -124,6 +125,7 @@ const OPTIONS = {
   linkStyle: ['short', oneOf('short', 'long', 'words', 'date', 'name')],
   publicUrl: ['', (v) => v === '' || (text(200)(v) && /^https?:\/\/[^\s/?#"<>]+$/.test(v))],
   maxMb: [1024, whole(1, 102400)],
+  trashDays: [7, whole(1, 90)],
   shareVideo: ['full', oneOf('full', 'quick')],
   shareInfo: [true, bool],
   shareDownload: ['options', oneOf('options', 'simple', 'off')],

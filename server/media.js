@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { access, open, readdir, rename, rm, stat } from 'node:fs/promises';
+import { access, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
-import { COPIES, db, FILES, newKey, settings, THUMBS } from './db.js';
+import { COPIES, DATA, db, FILES, newKey, settings, THUMBS } from './db.js';
 
 const run = promisify(execFile);
 sharp.cache(false);
@@ -76,17 +76,18 @@ const WORDS = [
   'acorn badger beacon biscuit canyon cedar cloud comet coral cricket ember falcon fern finch fjord fox garden harbor heron island jacket kettle lagoon lantern lemon maple marble meadow moth nest ocean otter pebble pepper pine planet pond rabbit raven river robin sparrow teapot thicket tiger trail tulip violet walnut whale willow'.split(' '),
 ];
 const pick = (list) => list[randomInt(list.length)];
-const taken = db.prepare('SELECT 1 FROM media WHERE id = ?');
+const taken = db.prepare('SELECT 1 FROM media WHERE id = ?1 UNION ALL SELECT 1 FROM links WHERE id = ?1');
+export const nameTaken = (id) => Boolean(taken.get(id));
 const random = (n) => Array.from({ length: n }, () => pick(ABC)).join('');
 const slug = (name) => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || 'file';
-function newId(style, filename) {
+export function newId(style, filename) {
   for (;;) {
     const id = style === 'date' ? `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${random(3)}`
       : style === 'name' ? `${slug(filename)}-${random(4)}`
       : style === 'words'
       ? `${pick(WORDS[0])}-${pick(WORDS[1])}-${randomInt(100, 10000)}`
       : random(style === 'long' ? 16 : 7);
-    if (!taken.get(id)) return id;
+    if (!nameTaken(id)) return id;
   }
 }
 
@@ -122,8 +123,8 @@ export const getLive = (id) => {
   return m && !m.deleted ? m : undefined;
 };
 export const list = () => db.prepare('SELECT * FROM media WHERE deleted IS NULL ORDER BY created DESC').all().map(publicItem);
-export const preparing = new Set(); // videos and GIFs whose Discord copy is being made right now
-export const publicItem = ({ delete_key, deleted, mime, lock, ...m }) => ({ ...m, preparing: preparing.has(m.id), locked: Boolean(lock), fav: Boolean(m.fav), embed: m.embed === null ? null : Boolean(m.embed) });
+export const preparing = new Map(); // id -> percent, for videos and GIFs whose copy is being made right now
+export const publicItem = ({ delete_key, deleted, mime, lock, ...m }) => ({ ...m, preparing: preparing.get(m.id) ?? null, locked: Boolean(lock), fav: Boolean(m.fav), embed: m.embed === null ? null : Boolean(m.embed) });
 
 export const setDeleted = (id, on) =>
   db.prepare('UPDATE media SET deleted = ? WHERE id = ?').run(on ? Date.now() : null, id);
@@ -164,12 +165,22 @@ export function convert(m, ext) {
   return making.get(out);
 }
 
-/* Deleted items stop working at once; their files are erased a day later so Undo can work. */
-export async function purge(olderThan = 864e5) {
-  for (const m of db.prepare('SELECT * FROM media WHERE deleted < ?').all(Date.now() - olderThan)) {
-    await rm(filePath(m), { force: true });
-    await rm(thumbPath(m.id), { force: true });
-    for (const f of await readdir(COPIES)) if (f.startsWith(`${m.id}.`)) await rm(path.join(COPIES, f), { force: true });
-    db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
-  }
+/* Deleted items stop working at once; their files wait in the trash first, so they can be restored. */
+export const trash = () => db.prepare('SELECT id, name, kind, ext, size, deleted FROM media WHERE deleted IS NOT NULL ORDER BY deleted DESC').all();
+export async function erase(m) {
+  if (!m?.deleted) return;
+  db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+  await rm(filePath(m), { force: true });
+  await rm(thumbPath(m.id), { force: true });
+  for (const f of await readdir(COPIES)) if (f.startsWith(`${m.id}.`)) await rm(path.join(COPIES, f), { force: true });
+}
+export async function purge(olderThan = settings().trashDays * 864e5) {
+  for (const m of db.prepare('SELECT * FROM media WHERE deleted < ?').all(Date.now() - olderThan)) await erase(m);
+}
+
+/* Keep some room free: a completely full disk could damage the database. */
+const RESERVE = 300e6;
+export async function roomFor(bytes = 0, reserve = RESERVE) {
+  const { bavail, bsize } = await statfs(DATA);
+  return bavail * bsize - bytes > reserve;
 }
