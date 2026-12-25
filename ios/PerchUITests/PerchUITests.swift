@@ -19,6 +19,15 @@ final class PerchUITests: XCTestCase {
         }
     }
 
+    private func tab(_ name: String) {
+        for _ in 0..<5 {
+            answer("Not Now", seconds: 1) // iOS offers to save the password, whenever it likes
+            app.tabBars.buttons[name].tap()
+            sleep(1)
+            if app.tabBars.buttons[name].isSelected { return }
+        }
+    }
+
     func testEverything() throws {
         continueAfterFailure = false
         app.launch()
@@ -33,15 +42,15 @@ final class PerchUITests: XCTestCase {
         app.secureTextFields["password"].press(forDuration: 1.2)
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
         app.secureTextFields["password"].typeText("just for testing\n")
-        answer("Not Now", seconds: 4) // iOS offers to save the password
+        answer("Not Now", seconds: 4)
         need(app.buttons["Allow access to photos"])
         app.buttons["Allow access to photos"].tap()
         answer("Allow Full Access", "Allow Access to All Photos")
         need(app.buttons["photo"].firstMatch, 30)
-        sleep(2)
+        answer("Not Now", seconds: 5)
         shot("02-photos-before")
 
-        app.tabBars.buttons["Backup"].tap()
+        tab("Backup")
         need(app.staticTexts["Backup is off"])
         let toggle = app.switches["backup"].firstMatch
         toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
@@ -51,7 +60,7 @@ final class PerchUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS \"couldn't be backed up\"")).firstMatch.exists)
         shot("04-backed-up")
 
-        app.tabBars.buttons["Photos"].tap()
+        tab("Photos")
         need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 20)
         sleep(1)
         shot("05-photos-after")
@@ -72,12 +81,12 @@ final class PerchUITests: XCTestCase {
         if app.staticTexts["Shared with a link"].exists { app.swipeDown(velocity: .fast); sleep(1) }
         app.buttons["Close"].tap()
 
-        app.tabBars.buttons["Files"].tap()
+        tab("Files")
         need(app.navigationBars["Files"])
         sleep(2)
         shot("09-files")
 
-        app.tabBars.buttons["Backup"].tap()
+        tab("Backup")
         let free = app.buttons["Free up space on this iPhone"].firstMatch
         if !free.waitForExistence(timeout: 3) || !free.isHittable { app.swipeUp() }
         free.tap()
@@ -92,7 +101,7 @@ final class PerchUITests: XCTestCase {
         need(app.staticTexts["Freed once you empty Recently Deleted in the Photos app"], 20)
 
         app.navigationBars.buttons.firstMatch.tap()
-        app.tabBars.buttons["Photos"].tap()
+        tab("Photos")
         let cloud = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'only in Perch'")).firstMatch
         need(cloud, 20)
         sleep(2)
@@ -109,7 +118,7 @@ final class PerchUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(25)
         app.activate()
-        app.tabBars.buttons["Backup"].tap()
+        tab("Backup")
         need(app.staticTexts["Everything is backed up"], 60)
         shot("14-end")
     }
