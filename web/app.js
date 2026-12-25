@@ -1,82 +1,285 @@
 import * as api from './api.js';
 import { createGrid } from './grid.js';
-import { createSettings } from './settings.js';
-import { $, $$, copy, done, esc, fillIcons, icon, move, OUT, size, SPRING, toast } from './ui.js';
+import { closeMenu, openMenu } from './menu.js';
+import { createSettings, slidePill } from './settings.js';
+import { look } from './themes.js';
+import { $, $$, ask, copy, done, esc, fillIcons, icon, move, OUT, size, SPRING, toast } from './ui.js';
 import { createViewer } from './viewer.js';
 
 const html = document.documentElement;
+const safe = new URLSearchParams(location.search).has('safe'); // skips custom CSS, in case it breaks the page
 let settings = {};
+let defaults = {};
 let base = location.origin;
 let all = new Map();
+let page = '';
 let filter = 'all';
 let query = '';
 
 /* ---------- Look ---------- */
-function onAccent(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.3 ? '#141414' : '#ffffff';
-}
+const customCss = document.head.appendChild(document.createElement('style'));
 function paintLook(s) {
-  html.dataset.theme = s.theme;
+  const { mode, vars } = look(s);
+  html.dataset.theme = mode;
   html.dataset.motion = s.motion;
-  html.dataset.corners = s.corners || 'soft';
-  html.style.setProperty('--accent', s.accent);
-  html.style.setProperty('--on-accent', onAccent(s.accent));
+  html.dataset.corners = s.corners;
+  for (const name of ['--bg', '--panel', '--ink', '--fill', '--soft', '--accent', '--on-accent', '--font']) {
+    if (vars[name]) html.style.setProperty(name, vars[name]); else html.style.removeProperty(name);
+  }
   document.title = s.siteName;
-  $('#home').textContent = s.siteName;
+  $('#brand').textContent = s.siteName;
+}
+function paintLayout(s) {
+  html.dataset.nav = s.nav;
+  html.dataset.view = s.view;
+  if (!safe && customCss.textContent !== s.customCss) customCss.textContent = s.customCss;
+  const wall = all.get(s.backdrop);
+  const back = $('#backdrop');
+  back.hidden = !wall;
+  html.classList.toggle('has-wall', Boolean(wall));
+  if (wall) {
+    const url = `url("${new URL(api.file(wall), location.href)}")`;
+    if (back.style.backgroundImage !== url) back.style.backgroundImage = url;
+    back.style.setProperty('--dim', `${s.backdropDim}%`);
+  }
+  const byDay = s.groupDays && (s.sort === 'new' || s.sort === 'old');
+  const shared = { density: s.density, gap: s.gap, names: s.names, hoverPlay: s.hoverPlay };
+  grid.options({ ...shared, view: s.view, groupDays: byDay });
+  recent.options({ ...shared, view: s.view === 'table' ? 'rows' : s.view, groupDays: false });
+  $$('#views button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === s.view));
+  $('#sort').value = s.sort;
+  slidePill($('#views'));
+  requestAnimationFrame(() => slidePill($('#links')));
 }
 
-/* ---------- Gallery ---------- */
-const grid = createGrid($('#grid'), { onOpen: (id) => viewer.open(id), onSelect: showSelection });
-const links = (m) => {
-  const root = settings.publicUrl || base;
-  const page = `${root}/${m.id}`;
-  return { page, file: `${page}.${m.ext}`, share: settings.linkTo === 'file' ? `${page}.${m.ext}` : page };
+/* ---------- Files ---------- */
+let active; // the grid the open file came from
+const open = (from) => (id) => {
+  if (settings.onClick === 'copy') return copy(links(all.get(id)).share);
+  active = from();
+  viewer.open(id);
 };
-const viewer = createViewer($('#viewer'), { grid, links, onEdit: edit, onDelete: remove });
+const grid = createGrid($('#grid'), { onOpen: open(() => grid), onSelect: showSelection, onMenu: fileMenu(() => grid) });
+const recent = createGrid($('#recent'), { onOpen: open(() => recent), onMenu: fileMenu(() => recent) });
+const top = createGrid($('#top'), { onOpen: open(() => top), onMenu: fileMenu(() => top) });
+top.options({ view: 'table', groupDays: false });
+active = grid;
 
-const FILTERS = [['all', 'All'], ['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos'], ['fav', 'Favorites']];
-$('#filters').insertAdjacentHTML('beforeend', FILTERS.map(([v, t]) => `<button data-filter="${v}" aria-pressed="${v === filter}">${t}</button>`).join(''));
-function movePill() {
-  const on = $('#filters [aria-pressed=true]');
-  Object.assign($('#filters .pill').style, { transform: `translateX(${on.offsetLeft}px)`, width: `${on.offsetWidth}px` });
+const links = (m) => {
+  const link = `${settings.publicUrl || base}/${m.id}`;
+  const file = `${link}.${m.ext}`;
+  // a file set to show its embed needs the page link, whatever the general setting says
+  return { page: link, file, share: settings.linkTo === 'file' && m.embed !== true && !m.locked ? file : link };
+};
+const viewer = createViewer($('#viewer'), {
+  grid: () => active, links, onEdit: edit, onDelete: remove,
+  onMenu: (m, x, y) => openMenu(x, y, itemsFor(all.get(m.id), true)),
+});
+
+/* ---------- Right-click menu ---------- */
+function fileMenu(from) {
+  return (ids, x, y) => openMenu(x, y, ids.length > 1 ? itemsForMany(ids) : itemsFor(all.get(ids[0]), false, from));
 }
+function itemsFor(m, inViewer, from = () => active) {
+  const embeds = m.embed ?? settings.embed;
+  const link = links(m);
+  const canCopyImage = m.kind === 'image' && window.isSecureContext && navigator.clipboard?.write && window.ClipboardItem;
+  return [
+    !inViewer && { icon: 'files', label: 'Open', run: () => { active = from(); viewer.open(m.id); } },
+    !api.demo && { icon: 'open', label: 'Open its page in a new tab', run: () => window.open(`/${m.id}`, '_blank', 'noopener') },
+    null,
+    { icon: 'link', label: 'Copy link', run: () => copy(link.share) },
+    { icon: 'copy', label: 'Copy link to the file itself', run: () => copy(link.file) },
+    { icon: 'code', label: 'Copy as Markdown', run: () => copy(`${m.kind === 'video' ? '' : '!'}[${m.name.replace(/[[\]]/g, '')}](${link.file})`, 'Markdown copied') },
+    canCopyImage && { icon: 'files', label: 'Copy image', run: () => copyImage(m) },
+    navigator.share && { icon: 'share', label: 'Share…', run: () => navigator.share({ title: m.name, url: link.share }).catch(() => {}) },
+    null,
+    { icon: 'down', label: 'Download', run: () => download([m]) },
+    { icon: 'pencil', label: 'Rename…', run: () => rename(m) },
+    { icon: 'heart', label: m.fav ? 'Remove from favorites' : 'Add to favorites', run: () => edit(m.id, { fav: !m.fav }) },
+    null,
+    { icon: 'chat', label: 'Show embed in Discord', on: embeds, run: () => setEmbed([m], !embeds) },
+    { icon: 'lock', label: m.locked ? 'Change password…' : 'Lock with a password…', run: () => lock([m]) },
+    m.locked && { icon: 'lock', label: 'Remove lock', run: () => unlock([m]) },
+    m.kind === 'image' && (settings.backdrop === m.id
+      ? { icon: 'wall', label: 'Remove as background', run: () => change({ backdrop: '' }) }
+      : { icon: 'wall', label: 'Use as background', run: () => change({ backdrop: m.id }) }),
+    !inViewer && from() === grid && { icon: 'check', label: 'Select', run: () => grid.select(m.id) },
+    null,
+    { icon: 'trash', label: 'Delete', danger: true, run: () => (inViewer ? viewer.remove(m.id) : remove([m.id])) },
+  ].filter((item) => item !== false && item !== undefined);
+}
+function itemsForMany(ids) {
+  const list = ids.map((id) => all.get(id));
+  const faved = list.every((m) => m.fav);
+  const embeds = list.every((m) => m.embed ?? settings.embed);
+  return [
+    { icon: 'link', label: `Copy ${ids.length} links`, run: () => copyMany(ids) },
+    { icon: 'down', label: `Download ${ids.length} files`, run: () => download(list) },
+    null,
+    { icon: 'heart', label: faved ? 'Remove from favorites' : 'Add to favorites', run: () => list.forEach((m) => edit(m.id, { fav: !faved })) },
+    { icon: 'chat', label: 'Show embeds in Discord', on: embeds, run: () => setEmbed(list, !embeds) },
+    { icon: 'lock', label: 'Lock with a password…', run: () => lock(list) },
+    list.some((m) => m.locked) && { icon: 'lock', label: 'Remove locks', run: () => unlock(list.filter((m) => m.locked)) },
+    null,
+    { icon: 'x', label: 'Clear selection', run: () => grid.clearSelection() },
+    { icon: 'trash', label: `Delete ${ids.length} files`, danger: true, run: () => remove(ids) },
+  ].filter((item) => item !== false);
+}
+$('#page-files').addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input, select, button')) return;
+  e.preventDefault();
+  openMenu(e.clientX, e.clientY, [
+    { icon: 'plus', label: 'Upload files', run: () => $('#files-input').click() },
+    { icon: 'check', label: 'Select all', run: () => grid.selectAll() },
+    null,
+    ...VIEWS.map(([v, label]) => ({ icon: v, label: `Show as ${label.toLowerCase()}`, on: settings.view === v, run: () => change({ view: v }) })),
+    null,
+    { icon: 'sliders', label: 'Layout settings', run: () => { panel.show('layout'); location.hash = 'setup'; } },
+  ]);
+});
+
+const copyMany = (ids) => copy(ids.map((id) => links(all.get(id)).share).join('\n'), ids.length === 1 ? 'Link copied' : `${ids.length} links copied`);
+async function copyImage(m) {
+  const png = async () => {
+    const bitmap = await createImageBitmap(await (await fetch(api.file(m))).blob());
+    const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    return new Promise((ok) => { canvas.toBlob(ok, 'image/png'); });
+  };
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]);
+    toast('Image copied');
+  } catch { toast("This browser wouldn't copy the image", { bad: true }); }
+}
+async function download(list) {
+  if (api.demo) return toast('The real site downloads the file here');
+  for (const m of list) {
+    const a = Object.assign(document.createElement('a'), { href: api.file(m), download: `${m.name}.${m.ext}` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    if (list.length > 1) await new Promise((r) => { setTimeout(r, 350); }); // browsers drop downloads that start together
+  }
+}
+async function rename(m) {
+  const name = await ask({ title: 'Rename', label: 'Name', value: m.name });
+  if (name && name !== m.name) edit(m.id, { name });
+}
+async function setEmbed(list, on) {
+  await Promise.all(list.map((m) => edit(m.id, { embed: on === settings.embed ? null : on })));
+  toast(on ? 'Discord will show the embed' : 'Discord will show just the file');
+}
+async function lock(list) {
+  const password = await ask({
+    title: list.length === 1 ? `Lock “${list[0].name}”` : `Lock ${list.length} files`, type: 'password', label: 'Password', ok: 'Lock',
+    text: "People with the link need this password to see it, and Discord won't show a preview. You stay signed in, so you always see it.",
+  });
+  if (password) await setLock(list, password, list.length === 1 ? 'Locked' : `${list.length} files locked`);
+}
+const unlock = (list) => setLock(list, null, 'Lock removed');
+async function setLock(list, password, message) {
+  try {
+    for (const m of list) changed(await api.lock(m.id, password));
+    toast(message);
+  } catch (err) { toast(err.message, { bad: true }); }
+}
+
+/* ---------- Pages ---------- */
+const PAGES = { home: ['page-home'], files: ['page-files', 'Files'], favorites: ['page-files', 'Favorites'], setup: ['page-setup'] };
+const scrolls = {};
+function go() {
+  const next = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : settings.startPage;
+  if (next === page || $('#app').hidden) return;
+  closeMenu(false);
+  if (page) scrolls[page] = scrollY;
+  const before = PAGES[page]?.[0];
+  page = next;
+  const [id, title] = PAGES[page];
+  for (const section of $$('#main > section')) section.hidden = section.id !== id;
+  $$('#links a').forEach((a) => (a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  slidePill($('#links'));
+  if (title) $('#title').textContent = title;
+  grid.clearSelection();
+  update(before === id);
+  if (page === 'setup') panel.show();
+  if (id === 'page-files') { slidePill($('#filters')); slidePill($('#views')); }
+  scrollTo({ top: scrolls[page] || 0, behavior: 'instant' });
+  if (before !== id) move($(`#${id}`), [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 460);
+}
+addEventListener('hashchange', go);
+
+const FILTERS = [['all', 'All'], ['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos'], ['locked', 'Locked']];
+const VIEWS = [['rows', 'Photo rows'], ['squares', 'Cards'], ['table', 'Table']];
+const SORTS = { new: ['Newest', (a, b) => b.created - a.created], old: ['Oldest', (a, b) => a.created - b.created], big: ['Largest', (a, b) => b.size - a.size],
+  name: ['Name', (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })], opens: ['Most opened', (a, b) => b.opens - a.opens || b.created - a.created] };
+$('#filters').insertAdjacentHTML('beforeend', FILTERS.map(([v, t]) => `<button data-filter="${v}" aria-pressed="${v === filter}">${t}</button>`).join(''));
+$('#views').insertAdjacentHTML('beforeend', VIEWS.map(([v, t]) => `<button data-view="${v}" aria-label="${t}" title="${t}">${icon(v)}</button>`).join(''));
+$('#sort').innerHTML = Object.entries(SORTS).map(([v, [t]]) => `<option value="${v}">${t}</option>`).join('');
 $('#filters').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.dataset.filter === filter) return;
   filter = b.dataset.filter;
   $$('#filters button').forEach((x) => x.setAttribute('aria-pressed', x === b));
-  movePill();
+  slidePill($('#filters'));
   b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   scrollTo({ top: 0 });
   update();
 });
-addEventListener('resize', movePill);
+$('#views').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.view; if (v) change({ view: v }); });
+$('#sort').addEventListener('change', (e) => { scrollTo({ top: 0 }); change({ sort: e.target.value }); });
+$('#search').addEventListener('input', (e) => { query = e.target.value.trim(); update(); });
+addEventListener('resize', () => { for (const id of ['#links', '#filters', '#views']) slidePill($(id)); });
 
 function update(animate = true) {
+  const every = [...all.values()];
+  const bytes = every.reduce((n, m) => n + m.size, 0);
+  $('#used').textContent = `${every.length} ${every.length === 1 ? 'file' : 'files'}, ${size(bytes)}`;
+  if (page === 'home') return home(every, bytes, animate);
+  if (page === 'setup') return;
   const q = query.toLowerCase();
-  const list = [...all.values()]
-    .filter((m) => (filter === 'all' || (filter === 'fav' ? m.fav : m.kind === filter)) && (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase() === q))
-    .sort((a, b) => b.created - a.created);
+  const list = every
+    .filter((m) => (page !== 'favorites' || m.fav) && (filter === 'all' || (filter === 'locked' ? m.locked : m.kind === filter)) && (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase() === q))
+    .sort(SORTS[settings.sort][1]);
   grid.set(list, animate);
   const empty = $('#empty');
   const was = empty.hidden;
   empty.hidden = list.length > 0;
   if (empty.hidden) return;
-  empty.innerHTML = !all.size
-    ? `<h1>Nothing here yet</h1><p>Drop files anywhere on this page, paste a screenshot, or connect ShareX.</p><button class="btn" id="connect">${icon('down')}<b>Set up ShareX</b></button>`
-    : query ? `<h1>No match for “${esc(query)}”</h1><p>Search looks at names. Try fewer letters.</p>`
-      : filter === 'fav' ? '<h1>No favorites yet</h1><p>Open something and press the heart.</p>'
-        : `<h1>No ${{ image: 'images', gif: 'GIFs', video: 'videos' }[filter]} yet</h1><p>They'll show up here as you upload them.</p>`;
-  $('#connect')?.addEventListener('click', () => panel.open());
+  empty.innerHTML = !all.size ? firstTime
+    : query ? `<h2>No match for “${esc(query)}”</h2><p>Search looks at names. Try fewer letters.</p>`
+      : filter === 'locked' ? '<h2>Nothing is locked</h2><p>Right-click a file and choose “Lock with a password”.</p>'
+        : page === 'favorites' ? '<h2>No favorites here yet</h2><p>Right-click a file and add it to your favorites.</p>'
+          : `<h2>No ${{ image: 'images', gif: 'GIFs', video: 'videos' }[filter]} yet</h2><p>They'll show up here as you upload them.</p>`;
   if (was) move(empty, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 500, SPRING);
 }
-$('#search').addEventListener('input', (e) => { query = e.target.value.trim(); update(); });
-$('#home').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
+const firstTime = `<h2>Nothing here yet</h2><p>Drop files anywhere on this page, paste a screenshot, or connect ShareX.</p><button class="btn" data-go="sharex">${icon('down')}<b>Set up ShareX</b></button>`;
+$('#main').addEventListener('click', (e) => { if (e.target.closest('[data-go]')) { panel.show('sharex'); location.hash = 'setup'; } });
 
+function home(every, bytes, animate) {
+  const opens = every.reduce((n, m) => n + m.opens, 0);
+  const week = every.filter((m) => m.created > Date.now() - 7 * 864e5).length;
+  $('#figures').innerHTML = [[every.length.toLocaleString(), every.length === 1 ? 'file' : 'files'], [size(bytes), 'stored'], [opens.toLocaleString(), opens === 1 ? 'open' : 'opens'], [week.toLocaleString(), 'new this week']]
+    .map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
+  const kinds = [['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos']].map(([k, t]) => {
+    const mine = every.filter((m) => m.kind === k);
+    return [t, mine.length, mine.reduce((n, m) => n + m.size, 0)];
+  }).filter(([, n]) => n);
+  $('#mix').innerHTML = kinds.map(([t, n, b]) => `<div style="flex-grow:${Math.max(b / (bytes || 1), 0.12)}"><i></i><b>${t}</b><span>${n} ${n === 1 ? 'file' : 'files'}, ${size(b)}</span></div>`).join('');
+  recent.set([...every].sort(SORTS.new[1]).slice(0, 12), animate);
+  const best = every.filter((m) => m.opens).sort(SORTS.opens[1]).slice(0, 5);
+  $('#top-head').hidden = !best.length;
+  top.set(best, animate);
+  const head = $('#recent').previousElementSibling;
+  head.hidden = !every.length;
+  let hello = $('#hello');
+  if (!every.length && !hello) {
+    hello = Object.assign(document.createElement('div'), { id: 'hello', className: 'blank', innerHTML: firstTime });
+    head.before(hello);
+  } else if (every.length) hello?.remove();
+}
+
+/* ---------- Changes ---------- */
 function add(m) {
   if (all.has(m.id)) return;
   all.set(m.id, m);
@@ -85,7 +288,7 @@ function add(m) {
 function changed(m) {
   if (!all.has(m.id)) return;
   all.set(m.id, m);
-  if (!viewer.isOpen || filter !== 'fav') update(); // don't pull an item out from under the viewer
+  if (!viewer.isOpen || page !== 'favorites') update(); // don't pull an item out from under the viewer
   viewer.changed(m);
 }
 function gone(ids) {
@@ -94,6 +297,7 @@ function gone(ids) {
   viewer.gone(mine);
   mine.forEach((id) => all.delete(id));
   update();
+  if (mine.includes(settings.backdrop)) paintLayout(settings);
 }
 async function edit(id, patch) {
   const was = all.get(id);
@@ -109,15 +313,29 @@ async function remove(ids) {
     kept.forEach(add);
     return toast(err.message, { bad: true });
   }
-  toast(kept.length === 1 ? 'Deleted' : `Deleted ${kept.length} items`, {
+  toast(kept.length === 1 ? 'Deleted' : `Deleted ${kept.length} files`, {
     action: 'Undo', ms: 8000,
-    onAction: () => api.restore(ids).then(() => kept.forEach(add), (err) => toast(err.message, { bad: true })),
+    onAction: () => api.restore(ids).then(() => { kept.forEach(add); paintLayout(settings); }, (err) => toast(err.message, { bad: true })),
   });
+}
+/* Save settings from outside the Settings page. */
+async function change(patch) {
+  const was = settings;
+  apply(patch);
+  try { await api.saveSettings(patch); } catch (err) { apply(Object.fromEntries(Object.keys(patch).map((k) => [k, was[k]]))); toast(err.message, { bad: true }); }
+}
+function apply(patch, preview) {
+  const s = { ...settings, ...patch };
+  const sorted = s.sort !== settings.sort;
+  if (!preview) settings = s;
+  paintLook(s);
+  paintLayout(s);
+  if (sorted) update();
 }
 
 /* ---------- Selecting several ---------- */
 const bar = $('#selection');
-bar.innerHTML = `<b></b><button data-act="copy">${icon('link')}Copy links</button><button data-act="delete">${icon('trash')}Delete</button><button data-act="clear" aria-label="Clear selection">${icon('x')}</button>`;
+bar.innerHTML = `<b></b><button data-act="copy">${icon('link')}<span>Copy links</span></button><button data-act="delete">${icon('trash')}<span>Delete</span></button><button data-act="more" aria-label="More options">${icon('more')}</button><button data-act="clear" aria-label="Clear selection">${icon('x')}</button>`;
 let picked = [];
 function showSelection(ids) {
   picked = ids;
@@ -126,8 +344,10 @@ function showSelection(ids) {
   bar.inert = !ids.length;
 }
 bar.addEventListener('click', (e) => {
-  const act = e.target.closest('button')?.dataset.act;
-  if (act === 'copy') copy(picked.map((id) => links(all.get(id)).share).join('\n'), picked.length === 1 ? 'Link copied' : `${picked.length} links copied`);
+  const b = e.target.closest('button');
+  const act = b?.dataset.act;
+  if (act === 'more') { const r = b.getBoundingClientRect(); return openMenu(r.left, r.top - 330, itemsForMany(picked)); }
+  if (act === 'copy') copyMany(picked);
   if (act === 'delete') remove([...picked]);
   if (act) grid.clearSelection();
 });
@@ -167,8 +387,8 @@ async function next() {
   running--;
   next();
 }
-$('#pick').addEventListener('click', () => $('#files').click());
-$('#files').addEventListener('change', (e) => { send([...e.target.files]); e.target.value = ''; });
+$('#pick').addEventListener('click', () => $('#files-input').click());
+$('#files-input').addEventListener('change', (e) => { send([...e.target.files]); e.target.value = ''; });
 addEventListener('paste', (e) => { if (e.clipboardData?.files.length) send([...e.clipboardData.files]); });
 let depth = 0;
 const dragging = (on) => { if (!on) depth = 0; html.classList.toggle('dropping', on && !$('#app').hidden); };
@@ -180,28 +400,25 @@ addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); 
 addEventListener('beforeunload', (e) => { if (running) e.preventDefault(); });
 
 /* ---------- Settings ---------- */
-const panel = createSettings($('#settings'), $('#shade'), {
+const panel = createSettings($('#page-setup'), {
   get: () => settings,
-  apply: (patch, preview) => {
-    const s = { ...settings, ...patch };
-    if (!preview) settings = s;
-    paintLook(s);
-    grid.setDensity(s.density);
-  },
+  defaults: () => defaults,
+  apply,
+  wallName: () => all.get(settings.backdrop)?.name,
   stats: () => ({ count: all.size, size: size([...all.values()].reduce((n, m) => n + m.size, 0)) }),
   sample: () => {
-    const list = [...all.values()].sort((a, b) => b.created - a.created);
+    const list = [...all.values()].filter((m) => !m.locked).sort((a, b) => b.created - a.created);
     const m = list.find((x) => x.kind === 'gif') || list[0];
     return m && { ...m, sizeText: size(m.size) };
   },
 });
-$('#open-settings').addEventListener('click', () => panel.open());
 
 addEventListener('keydown', (e) => {
-  if (viewer.isOpen || panel.isOpen || e.target.matches('input')) return;
-  if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
+  if (viewer.isOpen || document.querySelector('dialog[open]') || e.target.matches('input, textarea, select')) return;
+  const files = page === 'files' || page === 'favorites';
+  if (e.key === '/' && files) { e.preventDefault(); $('#search').focus(); }
   if (e.key === 'Escape') grid.clearSelection();
-  if (e.key === 'a' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); grid.selectAll(); }
+  if (e.key === 'a' && (e.ctrlKey || e.metaKey) && files) { e.preventDefault(); grid.selectAll(); }
   if (e.key === 'Delete' && picked.length) remove([...picked]);
 });
 
@@ -243,15 +460,15 @@ async function start() {
   const me = await api.me();
   settings = me.settings;
   base = me.base;
+  defaults = me.defaults || {};
   paintLook(settings);
   if (me.state !== 'in') return gate(me.state);
   $('#app').hidden = false;
-  panel.setBase(base);
-  grid.setDensity(settings.density);
-  movePill();
-  document.fonts?.ready.then(movePill);
-  await load(true);
-  move($('#grid'), [{ opacity: 0, transform: 'translateY(18px)' }, { opacity: 1, transform: 'none' }], 520);
+  panel.setInfo(base, me.version);
+  await load(false);
+  paintLayout(settings);
+  go();
+  document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));
   api.listen({ add, update: changed, remove: ({ ids }) => gone(ids), resync: () => load(true).catch(() => {}) });
 }
 fillIcons();

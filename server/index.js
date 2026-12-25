@@ -2,16 +2,19 @@ import Fastify from 'fastify';
 import multipart from '@fastify/multipart';
 import serveStatic from '@fastify/static';
 import { randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import * as auth from './auth.js';
-import { DATA, FILES, kv, newKey, saveSettings, settings, THUMBS, TMP } from './db.js';
+import { COPIES, DATA, DEFAULTS, FILES, kv, newKey, saveSettings, settings, THUMBS, TMP } from './db.js';
 import * as media from './media.js';
-import { messagePage, sharePage } from './pages.js';
+import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.js';
 
 const root = path.join(import.meta.dirname, '..');
+const { version } = JSON.parse(readFileSync(path.join(root, 'package.json')));
+/* What the sign-in page may know, so it matches your theme. */
+const PUBLIC_LOOK = ['siteName', 'accent', 'theme', 'bgColor', 'panelColor', 'textColor', 'font', 'corners', 'motion'];
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'warn' }, requestTimeout: 0, routerOptions: { maxParamLength: 200 } });
 
 await app.register(multipart);
@@ -21,6 +24,7 @@ const CSP = "default-src 'self'; img-src 'self' blob: data:; media-src 'self' bl
 app.addHook('onSend', async (req, reply) => {
   reply.header('x-content-type-options', 'nosniff');
   reply.header('referrer-policy', 'same-origin');
+  if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-cache'); // so an update never mixes old and new page files
   if (!reply.hasHeader('content-security-policy')) reply.header('content-security-policy', CSP);
 });
 app.setErrorHandler((err, req, reply) => {
@@ -69,7 +73,8 @@ app.get('/api/me', (req) => {
   const owner = auth.isOwner(req);
   return {
     state: !auth.hasPassword() ? 'setup' : owner ? 'in' : 'out',
-    settings: owner ? s : { siteName: s.siteName, accent: s.accent, theme: s.theme, motion: s.motion },
+    settings: owner ? s : Object.fromEntries(PUBLIC_LOOK.map((k) => [k, s[k]])),
+    ...(owner && { version, defaults: DEFAULTS }),
     base: baseUrl(req),
   };
 });
@@ -120,7 +125,7 @@ app.get('/delete/:id/:key', (req, reply) => {
   if (!m) return reply.code(404).send(messagePage('Nothing to delete', 'This upload is already gone.'));
   return messagePage(`Delete ${m.name}?`, 'Its link will stop working right away.', '<form method="post"><button class="btn">Delete</button></form>');
 });
-app.addContentTypeParser('application/x-www-form-urlencoded', (req, body, done) => { body.resume(); body.on('end', () => done(null, {})); });
+app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (req, body, done) => done(null, Object.fromEntries(new URLSearchParams(body))));
 app.post('/delete/:id/:key', (req, reply) => {
   reply.type('text/html');
   const m = byDeleteKey(req);
@@ -139,6 +144,14 @@ app.register(async (api) => {
     if (!media.getLive(req.params.id)) return reply.code(404).send({ error: 'That item is gone' });
     media.edit(req.params.id, req.body || {});
     const item = media.publicItem(media.get(req.params.id));
+    tell('update', item);
+    return item;
+  });
+  api.post('/items/:id/lock', async (req, reply) => {
+    const m = media.getLive(req.params.id);
+    if (!m) return reply.code(404).send({ error: 'That item is gone' });
+    media.setLock(m.id, req.body?.password ? await auth.makeLock(req.body.password) : null);
+    const item = media.publicItem(media.get(m.id));
     tell('update', item);
     return item;
   });
@@ -202,24 +215,55 @@ app.register(async (api) => {
 }, { prefix: '/api' });
 
 /* ---------- Public links: /abc1234 is the page, /abc1234.png is the file ---------- */
-const FOREVER = 'public, max-age=86400';
+/* Caches must ask again each time, so deleting or locking a file takes effect at once. */
+const ASK = 'no-cache';
+const RAW_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; sandbox";
+const locked = (m, reply) => reply.code(401).type('text/html').header('cache-control', 'no-store').send(lockedPage(m));
+const notHere = (reply) => reply.code(404).type('text/html').send(messagePage('Not here', "This link doesn't lead to anything. It may have been deleted."));
+
 app.get('/-/thumb/:file', (req, reply) => {
   const id = req.params.file.replace(/\.webp$/, '');
-  if (!media.getLive(id)) return reply.code(404).send({ error: 'Not found' });
-  return reply.header('cache-control', FOREVER).sendFile(`${id}.webp`, THUMBS, { cacheControl: false });
+  const m = media.getLive(id);
+  if (!m || !auth.canSee(req, m)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
+  return reply.header('cache-control', auth.isOwner(req) ? 'private, max-age=86400' : ASK).sendFile(`${id}.webp`, THUMBS, { cacheControl: false });
+});
+app.get('/-/oembed/:id', (req, reply) => {
+  const m = media.getLive(req.params.id);
+  return m && !m.lock ? oembed(m, baseUrl(req)) : reply.code(404).send({ error: 'Not found' });
+});
+app.get('/-/as/:file', async (req, reply) => {
+  const [, id, ext] = /^([\w-]+)\.(\w+)$/.exec(req.params.file) || [];
+  const m = id && media.getLive(id);
+  if (!m || !media.formats(m).includes(ext) || (settings().shareDownload !== 'options' && !auth.isOwner(req))) return notHere(reply);
+  if (!auth.canSee(req, m)) return locked(m, reply);
+  const file = await media.convert(m, ext);
+  return reply.header('cache-control', ASK).header('content-security-policy', RAW_CSP).sendFile(path.basename(file), COPIES, { cacheControl: false });
+});
+app.post('/:id/unlock', async (req, reply) => {
+  const m = media.getLive(req.params.id);
+  if (!m) return notHere(reply);
+  if (!m.lock) return reply.redirect(`/${m.id}`, 303);
+  const who = `${req.ip} ${m.id}`;
+  reply.type('text/html').header('cache-control', 'no-store');
+  if (auth.tooManyTries(who)) return reply.code(429).send(lockedPage(m, 'Too many tries. Wait five minutes and try again.'));
+  auth.countFail(who);
+  if (!(await auth.unlock(req, reply, m, req.body?.password))) return reply.code(401).send(lockedPage(m, "That password isn't right."));
+  auth.clearFails(who);
+  return reply.redirect(`/${m.id}`, 303);
 });
 app.get('/:name', (req, reply) => {
   const [, id, ext] = /^([\w-]+?)(?:\.(\w+))?$/.exec(req.params.name) || [];
   const m = id && media.getLive(id);
-  if (!m || (ext && ext !== m.ext)) {
-    return reply.code(404).type('text/html').send(messagePage('Not here', "This link doesn't lead to anything. It may have been deleted."));
-  }
+  if (!m || (ext && ext !== m.ext)) return notHere(reply);
+  if (!auth.canSee(req, m)) return locked(m, reply);
   const range = req.headers.range;
   if (req.method === 'GET' && (!range || range.startsWith('bytes=0-')) && !auth.isOwner(req)) media.countOpen(m.id);
-  if (!ext) return reply.type('text/html').header('cache-control', 'no-cache').send(sharePage(m, baseUrl(req)));
-  return reply.type(m.mime).header('cache-control', FOREVER)
-    .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; sandbox")
-    .sendFile(`${m.id}.${m.ext}`, FILES, { cacheControl: false });
+  // With embeds off, Discord gets the file itself from the same link, so it shows just the picture.
+  const plain = !ext && !wantsEmbed(m) && /Discordbot/i.test(req.headers['user-agent'] || '');
+  reply.header('cache-control', m.lock ? 'private, no-cache' : ASK);
+  if (!ext) reply.header('vary', 'User-Agent');
+  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req)));
+  return reply.type(m.mime).header('content-security-policy', RAW_CSP).sendFile(`${m.id}.${m.ext}`, FILES, { cacheControl: false });
 });
 app.setNotFoundHandler((req, reply) =>
   req.url.startsWith('/api/') ? reply.code(404).send({ error: 'Not found' })

@@ -22,6 +22,7 @@ export const login = (password) => call('POST', '/api/login', { password });
 export const logout = () => call('POST', '/api/logout', {});
 export const items = () => call('GET', '/api/items');
 export const edit = (id, patch) => call('PATCH', `/api/items/${id}`, patch);
+export const lock = (id, password) => call('POST', `/api/items/${id}/lock`, { password });
 export const remove = (ids) => call('POST', '/api/delete', { ids });
 export const restore = (ids) => call('POST', '/api/restore', { ids });
 export const saveSettings = (patch) => call('PATCH', '/api/settings', patch);

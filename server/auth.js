@@ -9,20 +9,44 @@ const SESSION_MS = 90 * 864e5;
 
 export const hasPassword = () => Boolean(kv.get('password'));
 
+async function hashNew(password) {
+  const salt = randomBytes(16).toString('hex');
+  return { salt, hash: (await derive(password, salt, 64)).toString('hex') };
+}
+const matches = async (password, saved) => typeof password === 'string' && password.length <= 200
+  && same((await derive(password, saved.salt, 64)).toString('hex'), saved.hash);
+
 export async function setPassword(password) {
   if (typeof password !== 'string' || password.length < 8 || password.length > 200) {
     throw Object.assign(new Error('Use a password with at least 8 characters'), { statusCode: 400 });
   }
-  const salt = randomBytes(16).toString('hex');
-  const hash = (await derive(password, salt, 64)).toString('hex');
-  kv.set('password', { salt, hash });
+  kv.set('password', await hashNew(password));
   db.exec('DELETE FROM sessions'); // changing the password signs out every browser
 }
 
 export async function checkPassword(password) {
   const saved = kv.get('password');
-  if (!saved || typeof password !== 'string' || password.length > 200) return false;
-  return same((await derive(password, saved.salt, 64)).toString('hex'), saved.hash);
+  return Boolean(saved) && matches(password, saved);
+}
+
+/* Password locks on single files. A visitor who gets it right receives a cookie for that file;
+   changing or removing the lock makes a new token, so old cookies stop working. */
+export async function makeLock(password) {
+  if (typeof password !== 'string' || !password || password.length > 200) {
+    throw Object.assign(new Error('Type a password for this file'), { statusCode: 400 });
+  }
+  return JSON.stringify({ ...(await hashNew(password)), token: newKey() });
+}
+export function canSee(req, m) {
+  if (!m.lock || isOwner(req)) return true;
+  const sent = new RegExp(`(?:^|;\\s*)open-${m.id}=([\\w-]+)`).exec(req.headers.cookie || '')?.[1];
+  return Boolean(sent) && same(sent, JSON.parse(m.lock).token);
+}
+export async function unlock(req, reply, m, password) {
+  const lock = JSON.parse(m.lock);
+  if (!(await matches(password, lock))) return false;
+  reply.header('set-cookie', `open-${m.id}=${lock.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${isHttps(req) ? '; Secure' : ''}`);
+  return true;
 }
 
 /* Ten wrong passwords from one address locks it out for a few minutes. */

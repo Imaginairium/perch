@@ -1,15 +1,16 @@
 /* The gallery: packs items into even rows, keeps only what's near the screen on the page,
    and slides everything to its new place when something changes. */
 import * as api from './api.js';
-import { calm, clock, done, esc, GLIDE, icon, move, OUT, SPRING } from './ui.js';
+import { calm, clock, done, esc, GLIDE, icon, move, OUT, size, SPRING } from './ui.js';
 
-const ROW = { small: 130, cozy: 210, large: 310 };
-const GAP = 8;
+const ROW = { small: 130, cozy: 210, large: 310, huge: 440 };
+const LINE = 60; // height of one line in the table view
 const HEAD = 52;
 
-export function createGrid(root, { onOpen, onSelect }) {
+export function createGrid(root, { onOpen, onSelect, onMenu }) {
   let items = [];
-  let density = 'cozy';
+  let opts = { view: 'rows', density: 'cozy', gap: 8, names: 'hover', groupDays: true, hoverPlay: true };
+  const selectable = Boolean(onSelect);
   let boxes = new Map(); // key -> {x, y, w, h, item | label}
   let order = [];
   const shown = new Map(); // key -> element
@@ -38,36 +39,48 @@ export function createGrid(root, { onOpen, onSelect }) {
 
   function pack() {
     width = root.clientWidth;
-    const target = Math.min(ROW[density], width * 0.42);
     boxes = new Map();
+    const { gap, view } = opts;
+    const table = view === 'table';
+    const target = Math.min(ROW[opts.density], width * 0.42);
+    const cols = Math.max(2, Math.round((width + gap) / (target * 1.25 + gap)));
+    const cell = (width - gap * (cols - 1)) / cols;
     let y = 0;
     let row = [];
     let sum = 0;
     const flush = (full) => {
       if (!row.length) return;
-      const h = full ? (width - GAP * (row.length - 1)) / sum : Math.min(target, (width - GAP * (row.length - 1)) / sum);
+      const free = width - gap * (row.length - 1);
+      const h = view === 'squares' ? cell * 0.78 : full ? free / sum : Math.min(target, free / sum);
       let x = 0;
       for (const [item, ratio] of row) {
-        boxes.set(item.id, { x, y, w: ratio * h, h, item });
-        x += ratio * h + GAP;
+        const w = view === 'squares' ? cell : ratio * h;
+        boxes.set(item.id, { x, y, w, h, item });
+        x += w + gap;
       }
-      y += h + GAP;
+      y += h + gap;
       row = [];
       sum = 0;
     };
     let label = null;
     for (const item of items) {
-      const next = dayLabel(item.created);
+      const next = opts.groupDays ? dayLabel(item.created) : null;
       if (next !== label) {
         flush(false);
         label = next;
-        boxes.set(`#${label}`, { x: 0, y: y + (y ? 14 : 0), w: width, h: HEAD, label });
-        y += HEAD + (y ? 14 : 0);
+        const space = y ? 14 : 0;
+        boxes.set(`#${label}`, { x: 0, y: y + space, w: width, h: HEAD, label });
+        y += HEAD + space;
+      }
+      if (table) {
+        boxes.set(item.id, { x: 0, y, w: width, h: LINE, item });
+        y += LINE;
+        continue;
       }
       const ratio = Math.min(2.6, Math.max(0.56, item.w / item.h));
       row.push([item, ratio]);
       sum += ratio;
-      if (sum * target + GAP * (row.length - 1) >= width) flush(true);
+      if (view === 'squares' ? row.length === cols : sum * target + gap * (row.length - 1) >= width) flush(true);
     }
     flush(false);
     order = [...boxes];
@@ -82,13 +95,17 @@ export function createGrid(root, { onOpen, onSelect }) {
     }
     const m = box.item;
     const el = document.createElement('div');
-    el.className = 'tile';
+    const table = opts.view === 'table';
+    el.className = table ? 'tile line' : 'tile';
     el.dataset.id = key;
-    el.style.background = m.color;
+    const kind = { image: 'Image', gif: 'GIF', video: 'Video' }[m.kind];
+    const badge = m.kind === 'image' ? '' : m.kind === 'gif' ? 'GIF' : icon('play') + (m.duration ? clock(m.duration) : 'Video');
     el.innerHTML = `<button class="open"><img alt="" decoding="async" draggable="false"></button>
-      ${m.kind === 'image' ? '' : `<span class="tag">${m.kind === 'gif' ? 'GIF' : icon('play') + (m.duration ? clock(m.duration) : 'Video')}</span>`}
-      <span class="fav">${icon('heart')}</span>
-      <button class="tick">${icon('check')}</button>`;
+      ${table ? `<div class="cells"><b class="cap"></b><span>${kind}</span><span>${size(m.size)}</span><span>${m.w} × ${m.h}</span><span class="opens"></span><span>${new Date(m.created).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span></div>` : '<b class="cap"></b>'}
+      <span class="marks"><i class="is-locked">${icon('lock')}</i>${table || !badge ? '' : `<i class="tag">${badge}</i>`}<i class="fav">${icon('heart')}</i></span>
+      ${selectable ? `<button class="tick">${icon('check')}</button>` : ''}
+      <button class="dots" tabindex="-1" aria-label="More options">${icon('more')}</button>`;
+    el.querySelector('.open').style.setProperty('--tint', m.color);
     const img = el.querySelector('img');
     img.onload = () => img.classList.add('in');
     img.src = api.thumb(m);
@@ -100,7 +117,12 @@ export function createGrid(root, { onOpen, onSelect }) {
     el.classList.toggle('is-fav', m.fav);
     el.classList.toggle('picked', selected.has(m.id));
     el.querySelector('.open').setAttribute('aria-label', `Open ${m.name}`);
+    el.querySelector('.cap').textContent = m.name;
+    el.querySelector('.is-locked').hidden = !m.locked;
+    const opens = el.querySelector('.opens');
+    if (opens) opens.textContent = m.opens === 1 ? '1 open' : `${m.opens} opens`;
     const tick = el.querySelector('.tick');
+    if (!tick) return;
     tick.setAttribute('aria-label', `Select ${m.name}`);
     tick.setAttribute('aria-pressed', selected.has(m.id));
   }
@@ -112,6 +134,7 @@ export function createGrid(root, { onOpen, onSelect }) {
 
   /* Which boxes are near the screen? Rows are in order, so a binary search finds the start. */
   function near(extra = 500) {
+    if (!root.clientWidth) return []; // on a page that isn't showing
     const top = -root.getBoundingClientRect().top - extra;
     const bottom = top + innerHeight + extra * 2;
     let lo = 0;
@@ -145,6 +168,7 @@ export function createGrid(root, { onOpen, onSelect }) {
 
   /* Re-pack, then animate each visible item from where it was to where it belongs. */
   function relayout(animate = true) {
+    if (!root.clientWidth) { width = 0; return; }
     animate = animate && !calm() && shown.size > 0;
     const before = new Map();
     if (animate) {
@@ -214,7 +238,7 @@ export function createGrid(root, { onOpen, onSelect }) {
     if (preview?.tile === tile) return;
     stopPreview();
     const m = tile && boxes.get(tile.dataset.id)?.item;
-    if (!m || m.kind === 'image' || e.pointerType === 'touch') return;
+    if (!m || !opts.hoverPlay || m.kind === 'image' || e.pointerType === 'touch') return;
     const mine = { tile };
     preview = mine;
     mine.timer = setTimeout(() => {
@@ -242,15 +266,46 @@ export function createGrid(root, { onOpen, onSelect }) {
   function syncSelection() {
     root.classList.toggle('picking', selected.size > 0);
     for (const [key, el] of shown) { const b = boxes.get(key); if (b?.item) refresh(el, b.item); }
-    onSelect([...selected]);
+    onSelect?.([...selected]);
   }
   root.addEventListener('click', (e) => {
     const id = e.target.closest('.tile')?.dataset.id;
     if (!id) return;
-    if (e.target.closest('.tick') || selected.size || e.shiftKey || e.ctrlKey || e.metaKey) return toggle(id, e.shiftKey);
+    const dots = e.target.closest('.dots');
+    if (dots) { const r = dots.getBoundingClientRect(); return menuFor(id, r.left, r.bottom + 4); }
+    if (selectable && (e.target.closest('.tick') || selected.size || e.shiftKey || e.ctrlKey || e.metaKey)) return toggle(id, e.shiftKey);
     stopPreview();
     onOpen(id);
   });
+
+  /* Right-click, the menu key, or a long press on a touch screen. */
+  function menuFor(id, x, y) {
+    stopPreview();
+    if (selected.size && !selected.has(id)) { selected.clear(); syncSelection(); }
+    onMenu(selected.size > 1 ? [...selected] : [id], x, y);
+  }
+  root.addEventListener('contextmenu', (e) => {
+    const tile = e.target.closest('.tile');
+    if (!tile) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = tile.getBoundingClientRect();
+    const byKey = !e.clientX && !e.clientY;
+    if (!held) menuFor(tile.dataset.id, byKey ? r.left + 20 : e.clientX, byKey ? r.top + 20 : e.clientY);
+  });
+  let press = null;
+  let held = false;
+  const letGo = () => { clearTimeout(press); press = null; };
+  root.addEventListener('pointerdown', (e) => {
+    held = false;
+    const tile = e.target.closest('.tile');
+    if (e.pointerType !== 'touch' || !tile) return;
+    letGo();
+    press = setTimeout(() => { held = true; menuFor(tile.dataset.id, e.clientX, e.clientY); }, 480);
+  });
+  for (const type of ['pointerup', 'pointercancel']) root.addEventListener(type, letGo);
+  root.addEventListener('pointermove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) letGo(); });
+  root.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 
   return {
     set(next, animate = true) {
@@ -261,7 +316,19 @@ export function createGrid(root, { onOpen, onSelect }) {
       relayout(animate);
       if (had) syncSelection();
     },
-    setDensity(d) { if (d !== density) { density = d; if (items.length) relayout(); } },
+    options(next) {
+      const was = opts;
+      opts = { ...opts, ...next };
+      root.dataset.names = opts.names;
+      if (Object.keys(opts).every((k) => opts[k] === was[k])) return;
+      if ((opts.view === 'table') !== (was.view === 'table')) { // lines and tiles are built differently
+        for (const el of shown.values()) el.remove();
+        shown.clear();
+        relayout();
+        move(root, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], 420);
+      } else relayout();
+    },
+    select(id) { if (!selected.has(id)) toggle(id); },
     clearSelection() { selected.clear(); syncSelection(); },
     selectAll() { items.forEach((m) => selected.add(m.id)); syncSelection(); },
     get items() { return items; },
@@ -275,6 +342,7 @@ export function createGrid(root, { onOpen, onSelect }) {
       const b = boxes.get(id);
       if (!b) return null;
       const o = root.getBoundingClientRect();
+      if (opts.view === 'table') return { x: o.left + (selectable ? 44 : 6), y: o.top + b.y + 7, w: 74, h: 46 };
       return { x: o.left + b.x, y: o.top + b.y, w: b.w, h: b.h };
     },
     reveal(id) {

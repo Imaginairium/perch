@@ -2,7 +2,7 @@
 import * as api from './api.js';
 import { $, calm, clock, copy, done, esc, GLIDE, icon, move, OUT, size, SPRING } from './ui.js';
 
-export function createViewer(root, { grid, links, onEdit, onDelete }) {
+export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
   let item = null;
   let stage = null; // the element holding the picture
   let zoom = null;
@@ -14,6 +14,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
       <button data-do="fav" class="round" aria-label="Favorite">${icon('heart')}</button>
       <a class="round" data-do="save" aria-label="Download">${icon('down')}</a>
       <button data-do="delete" class="round" aria-label="Delete">${icon('trash')}</button>
+      <button data-do="more" class="round" aria-label="More options">${icon('more')}</button>
       <button data-do="close" class="round" aria-label="Close">${icon('x')}</button></div>
     <button data-do="prev" class="round side prev" aria-label="Previous">${icon('left')}</button>
     <button data-do="next" class="round side next" aria-label="Next">${icon('right')}</button>`;
@@ -63,6 +64,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
     $('.name p', root).textContent = [
       `${item.w} × ${item.h}`, size(item.size), item.duration && clock(item.duration),
       new Date(item.created).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+      item.locked && 'locked',
       item.opens === 1 ? 'opened once' : item.opens ? `opened ${item.opens} times` : 'not opened yet',
     ].filter(Boolean).join('  ·  ');
     const fav = $('[data-do=fav]', root);
@@ -73,9 +75,9 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
     save.download = `${item.name}.${item.ext}`;
     const i = index();
     $('.prev', root).disabled = i <= 0;
-    $('.next', root).disabled = i < 0 || i >= grid.items.length - 1;
+    $('.next', root).disabled = i < 0 || i >= grid().items.length - 1;
   }
-  const index = () => grid.items.findIndex((m) => m.id === item?.id);
+  const index = () => grid().items.findIndex((m) => m.id === item?.id);
 
   /* The transform that puts the full-size stage exactly over a tile. */
   function over(tile, f) {
@@ -91,14 +93,14 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
 
   function open(id) {
     if (item || closing) return;
-    item = grid.items.find((m) => m.id === id);
+    item = grid().items.find((m) => m.id === id);
     if (!item) return;
     try { history.pushState({ viewer: true }, ''); } catch { /* embedded pages may forbid it */ }
     document.documentElement.classList.add('locked');
     root.hidden = false;
-    const tile = grid.rect(id);
+    const tile = grid().rect(id);
     stage = build(item);
-    grid.hide(id);
+    grid().hide(id);
     fill();
     back.style.opacity = 1;
     move(back, [{ opacity: 0 }, { opacity: 1 }], 260, OUT);
@@ -117,9 +119,9 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
     const now = getComputedStyle(el);
     const from = { transform: now.transform === 'none' ? flat.transform : now.transform, clipPath: flat.clipPath };
     $('video', el)?.pause();
-    grid.reveal(id);
-    grid.hide(id);
-    const tile = grid.rect(id);
+    grid().reveal(id);
+    grid().hide(id);
+    const tile = grid().rect(id);
     const all = [
       move(back, [{ opacity: getComputedStyle(back).opacity }, { opacity: 0 }], 260, OUT, { fill: 'forwards' }),
       ...chrome.map((c) => move(c, [{}, { opacity: 0 }], 140, OUT, { fill: 'forwards' })),
@@ -127,14 +129,14 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
         : move(el, [{ ...from, opacity: 1 }, { transform: 'scale(.9)', opacity: 0 }], 220, OUT, { fill: 'forwards' }),
     ];
     await Promise.all(all.map(done));
-    grid.hide(null);
+    grid().hide(null);
     root.hidden = true;
     all.forEach((a) => a.cancel());
     drop(el);
     document.documentElement.classList.remove('locked');
     item = stage = zoom = null;
     closing = false;
-    grid.focus(id);
+    grid().focus(id);
   }
   function drop(el) {
     const v = $('video', el);
@@ -156,18 +158,18 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
     zoom = null;
     root.classList.remove('zoomed');
     stage = build(m);
-    grid.hide(m.id);
+    grid().hide(m.id);
     fill();
     $('video', old)?.pause();
     done(move(old, [{ transform: at, opacity: 1 }, { transform: `translateX(${-dir * 28}vw) scale(.92)`, opacity: 0 }], 260, OUT, { fill: 'forwards' })).then(() => drop(old));
     move(stage, [{ transform: `translateX(${dir * 28}vw) scale(.92)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 460, GLIDE);
     for (const step of [1, -1]) { // have the neighbours ready
-      const n = grid.items[index() + step];
+      const n = grid().items[index() + step];
       if (n) new Image().src = n.kind === 'image' ? api.file(n) : api.thumb(n);
     }
   }
   function go(dir) {
-    const next = grid.items[index() + dir];
+    const next = grid().items[index() + dir];
     if (next && !closing) show(next, dir);
     else if (stage) move(stage, [{ transform: 'none' }, { transform: `translateX(${-dir * 18}px)` }, { transform: 'none' }], 320, OUT);
   }
@@ -230,7 +232,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
     const speed = (v) => Math.abs(v) / Math.max(1, e.timeStamp - d.t);
     if (e.type === 'pointerup') {
       const dir = d.dx < 0 ? 1 : -1;
-      if (d.axis === 'x' && (Math.abs(d.dx) > innerWidth * 0.22 || speed(d.dx) > 0.5) && grid.items[index() + dir]) return go(dir);
+      if (d.axis === 'x' && (Math.abs(d.dx) > innerWidth * 0.22 || speed(d.dx) > 0.5) && grid().items[index() + dir]) return go(dir);
       if (d.axis === 'y' && (Math.abs(d.dy) > innerHeight * 0.16 || speed(d.dy) > 0.6)) return close();
     }
     const from = stage.style.transform;
@@ -248,11 +250,17 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
       onEdit(item.id, { fav: !item.fav });
       move($('[data-do=fav] svg', root), [{ transform: 'scale(.5)' }, { transform: 'scale(1)' }], 520, SPRING);
     },
+    more: (b) => { const r = b.getBoundingClientRect(); onMenu(item, r.right, r.bottom + 6); },
     delete: () => { const { id } = item; close(); setTimeout(() => onDelete([id]), calm() ? 60 : 440); },
   };
-  root.addEventListener('click', (e) => act[e.target.closest('[data-do]')?.dataset.do]?.());
+  root.addEventListener('click', (e) => { const b = e.target.closest('[data-do]'); act[b?.dataset.do]?.(b); });
+  root.addEventListener('contextmenu', (e) => {
+    if (!item || closing || e.target === nameBox) return;
+    e.preventDefault();
+    onMenu(item, e.clientX, e.clientY);
+  });
   addEventListener('keydown', (e) => {
-    if (!item) return;
+    if (!item || document.querySelector('dialog[open], .menu')) return;
     if (e.target === nameBox) {
       if (e.key === 'Enter') nameBox.blur();
       if (e.key === 'Escape') { nameBox.value = item.name; nameBox.blur(); }
@@ -277,6 +285,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete }) {
 
   return {
     open, close,
+    remove(id) { if (item?.id === id) act.delete(); },
     get isOpen() { return Boolean(item); },
     changed(m) { if (item?.id === m.id && !closing) { item = m; if (document.activeElement !== nameBox) fill(); } },
     gone(ids) { if (item && ids.includes(item.id)) close(); },

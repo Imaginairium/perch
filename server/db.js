@@ -2,14 +2,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { THEMES } from '../web/themes.js';
 
 export const DATA = path.resolve(process.env.DATA_DIR || 'data');
 export const FILES = path.join(DATA, 'files');
 export const THUMBS = path.join(DATA, 'thumbs');
+export const COPIES = path.join(DATA, 'converted'); // other formats made for downloads; safe to delete
 export const TMP = path.join(DATA, 'tmp');
 
 rmSync(TMP, { recursive: true, force: true }); // half-finished uploads from a previous run
-for (const dir of [FILES, THUMBS, TMP]) mkdirSync(dir, { recursive: true });
+for (const dir of [FILES, THUMBS, COPIES, TMP]) mkdirSync(dir, { recursive: true });
 
 const dbFile = path.join(DATA, 'perch.db');
 export const db = new DatabaseSync(dbFile);
@@ -39,6 +41,25 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
+/* Database changes since 0.1, in order. Each runs once, after a safety copy of the database.
+   Only ever add to the end of this list. */
+const UPGRADES = [
+  'ALTER TABLE media ADD COLUMN embed INTEGER', // per-file Discord choice: null = same as Settings, 1 = embed, 0 = just the file
+  'ALTER TABLE media ADD COLUMN lock TEXT', // password lock: null, or { salt, hash, token } as JSON
+];
+const { user_version: level } = db.prepare('PRAGMA user_version').get();
+if (level < UPGRADES.length) {
+  if (db.prepare('SELECT 1 FROM media LIMIT 1').get()) {
+    const copy = path.join(DATA, `perch-before-upgrade-${level + 1}.db`);
+    rmSync(copy, { force: true });
+    db.prepare('VACUUM INTO ?').run(copy);
+    chmodSync(copy, 0o600);
+  }
+  db.exec('BEGIN');
+  UPGRADES.slice(level).forEach((sql) => db.exec(sql));
+  db.exec(`PRAGMA user_version = ${UPGRADES.length}; COMMIT`);
+}
+
 const getKv = db.prepare('SELECT value FROM kv WHERE key = ?');
 const setKv = db.prepare('INSERT INTO kv VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value');
 export const kv = {
@@ -56,31 +77,64 @@ if (!kv.get('uploadKey')) kv.set('uploadKey', newKey());
 /* Settings: every option the Settings panel can change, with its default and check. */
 const oneOf = (...values) => (v) => values.includes(v);
 const text = (max) => (v) => typeof v === 'string' && v.length <= max;
+const bool = (v) => typeof v === 'boolean';
+const color = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+const whole = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 const OPTIONS = {
+  // Look
   siteName: ['Perch', (v) => text(40)(v) && v.trim() !== ''],
-  accent: ['#ff5c6c', (v) => /^#[0-9a-f]{6}$/i.test(v)],
-  theme: ['auto', oneOf('auto', 'light', 'dark')],
-  density: ['cozy', oneOf('small', 'cozy', 'large')],
+  theme: ['auto', oneOf('auto', 'light', 'dark', 'custom', ...Object.keys(THEMES))],
+  accent: ['#ff5c6c', color],
+  bgColor: ['#15171c', color],
+  panelColor: ['#20232b', color],
+  textColor: ['#f1f1f3', color],
+  font: ['onest', oneOf('onest', 'system', 'rounded', 'serif', 'mono')],
   corners: ['soft', oneOf('sharp', 'soft', 'round')],
-  motion: ['full', oneOf('full', 'calm')],
-  linkTo: ['page', oneOf('page', 'file')],
-  linkStyle: ['short', oneOf('short', 'long', 'words')],
+  motion: ['full', oneOf('full', 'quick', 'calm')],
+  backdrop: ['', (v) => typeof v === 'string' && /^[\w-]{0,120}$/.test(v)],
+  backdropDim: [70, whole(0, 95)],
+  customCss: ['', text(20000)],
+  // Layout
+  nav: ['side', oneOf('side', 'icons', 'top')],
+  startPage: ['home', oneOf('home', 'files')],
+  view: ['rows', oneOf('rows', 'squares', 'table')],
+  density: ['cozy', oneOf('small', 'cozy', 'large', 'huge')],
+  gap: [8, whole(0, 32)],
+  names: ['hover', oneOf('hover', 'always', 'never')],
+  sort: ['new', oneOf('new', 'old', 'big', 'name', 'opens')],
+  groupDays: [true, bool],
+  hoverPlay: [true, bool],
+  onClick: ['open', oneOf('open', 'copy')],
+  // Discord
+  embed: [true, bool],
+  embedAuthor: ['', text(200)],
   embedSite: ['{site}', text(200)],
   embedTitle: ['{name}', text(200)],
   embedText: ['{size}, {dimensions}', text(500)],
-  embedColor: ['#ff5c6c', (v) => /^#[0-9a-f]{6}$/i.test(v)],
+  embedColor: ['#ff5c6c', color],
+  embedColorFrom: ['pick', oneOf('pick', 'image')],
+  embedImage: ['large', oneOf('large', 'small')],
+  embedDate: [false, bool],
+  // Links and the page they open
+  linkTo: ['page', oneOf('page', 'file')],
+  linkStyle: ['short', oneOf('short', 'long', 'words', 'date', 'name')],
   publicUrl: ['', (v) => v === '' || (text(200)(v) && /^https?:\/\/[^\s/?#"<>]+$/.test(v))],
-  maxMb: [1024, (v) => Number.isInteger(v) && v >= 1 && v <= 102400],
+  maxMb: [1024, whole(1, 102400)],
+  shareInfo: [true, bool],
+  shareDownload: ['options', oneOf('options', 'simple', 'off')],
+  shareCopy: [true, bool],
+  shareText: ['', text(300)],
 };
 
+export const DEFAULTS = Object.fromEntries(Object.entries(OPTIONS).map(([k, [def]]) => [k, def]));
 export function settings() {
   const saved = kv.get('settings') || {};
-  return Object.fromEntries(Object.entries(OPTIONS).map(([k, [def]]) => [k, saved[k] ?? def]));
+  return Object.fromEntries(Object.entries(OPTIONS).map(([k, [def, ok]]) => [k, ok(saved[k]) ? saved[k] : def]));
 }
 
 export function saveSettings(patch) {
   for (const [key, value] of Object.entries(patch)) {
-    if (!OPTIONS[key]) throw Object.assign(new Error(`Unknown setting: ${key}`), { statusCode: 400 });
+    if (!Object.hasOwn(OPTIONS, key)) throw Object.assign(new Error(`Unknown setting: ${key}`), { statusCode: 400 });
     if (!OPTIONS[key][1](value)) throw Object.assign(new Error(`That value doesn't work for ${key}`), { statusCode: 400 });
   }
   kv.set('settings', { ...kv.get('settings'), ...patch });

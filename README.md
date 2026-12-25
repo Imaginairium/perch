@@ -20,13 +20,25 @@ Put that address in **Settings → Links → Public address**, then download the
 Video previews also need the address to start with `https://`.
 If you use a Cloudflare Tunnel, check its upload size limit. It can be lower than the one in Settings.
 
+**Settings → Discord** switches between a full embed and just the picture. Right-click a file
+to change only that one. Discord remembers a link for about 30 minutes, so test with a new upload.
+
+## Locking a file
+
+Right-click a file and choose **Lock with a password**. The page, the file, its preview and its
+downloads all need the password, and Discord shows only "Locked file". Copies that Discord or a
+visitor already saved can't be taken back, so lock a file before you share it.
+
 ## Good to know
 
 - Everything is in the `data` folder. Copy that folder to back up or move the site.
-- Files are stored and served exactly as you sent them, including any location info in phone photos.
-- Deleted items stop working at once. The files are erased a day later, so Undo can work.
-- To update, press **Update** in Dockge. Your `data` folder stays as it is.
+- To update, press **Update** in Dockge. Your `data` folder stays as it is. When an update changes the
+  database, it first saves a copy as `data/perch-before-upgrade-….db`.
+- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.2.0`.
 - To build it yourself instead of downloading it, use `compose.build.yaml`.
+- Files are stored and served exactly as you sent them, including any location info in phone photos.
+- Deleted files stop working at once. They are erased a day later, so Undo can work.
+- If custom CSS breaks the page, open the site with `?safe` at the end of the address.
 - Forgot the password? Run
   `docker compose exec -u 1000 perch node server/set-password.js "a new password"`.
 - Shortcuts: `/` search, `Ctrl+A` select all, arrow keys to browse, `F` favorite, `C` copy link, `Del` delete.
@@ -34,5 +46,5 @@ If you use a Cloudflare Tunnel, check its upload size limit. It can be lower tha
 ## Changing it
 
 The page is plain HTML, CSS and JavaScript in `web/`, with no build step.
-`app.css` starts with the colors, and `ui.js` holds the animation springs.
+`themes.js` lists the themes, `app.css` holds the styling, and `ui.js` holds the animation springs.
 Run `npm install`, then `npm run dev` (needs Node 24 and ffmpeg) or `npm test`.

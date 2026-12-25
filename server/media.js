@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { open, rename, rm, stat } from 'node:fs/promises';
+import { access, open, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
-import { db, FILES, newKey, settings, THUMBS } from './db.js';
+import { COPIES, db, FILES, newKey, settings, THUMBS } from './db.js';
 
 const run = promisify(execFile);
 sharp.cache(false);
@@ -77,11 +77,15 @@ const WORDS = [
 ];
 const pick = (list) => list[randomInt(list.length)];
 const taken = db.prepare('SELECT 1 FROM media WHERE id = ?');
-function newId(style) {
+const random = (n) => Array.from({ length: n }, () => pick(ABC)).join('');
+const slug = (name) => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || 'file';
+function newId(style, filename) {
   for (;;) {
-    const id = style === 'words'
+    const id = style === 'date' ? `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}-${random(3)}`
+      : style === 'name' ? `${slug(filename)}-${random(4)}`
+      : style === 'words'
       ? `${pick(WORDS[0])}-${pick(WORDS[1])}-${randomInt(100, 10000)}`
-      : Array.from({ length: style === 'long' ? 16 : 7 }, () => pick(ABC)).join('');
+      : random(style === 'long' ? 16 : 7);
     if (!taken.get(id)) return id;
   }
 }
@@ -95,7 +99,8 @@ export async function addMedia(tmp, filename) {
   const type = await sniff(tmp);
   if (!type) throw bad('Only images (PNG, JPG, WebP, AVIF), GIFs and videos (MP4, WebM, MOV, MKV) can be uploaded');
   const [kind, ext, mime] = type;
-  const id = newId(settings().linkStyle);
+  const name = path.basename(String(filename || '')).replace(/\.[^.]+$/, '').slice(0, 200) || 'Untitled';
+  const id = newId(settings().linkStyle, name);
   let info;
   try {
     info = await inspect(tmp, kind, thumbPath(id));
@@ -104,7 +109,6 @@ export async function addMedia(tmp, filename) {
     await rm(thumbPath(id), { force: true });
     throw bad("This file looks damaged, so it wasn't saved");
   }
-  const name = path.basename(String(filename || '')).replace(/\.[^.]+$/, '').slice(0, 200) || 'Untitled';
   const item = { id, ext, kind, mime, name, size: (await stat(tmp)).size, created: Date.now(), delete_key: newKey(), ...info };
   await rename(tmp, filePath(item));
   insert.run(item);
@@ -118,14 +122,45 @@ export const getLive = (id) => {
   return m && !m.deleted ? m : undefined;
 };
 export const list = () => db.prepare('SELECT * FROM media WHERE deleted IS NULL ORDER BY created DESC').all().map(publicItem);
-export const publicItem = ({ delete_key, deleted, mime, ...m }) => ({ ...m, fav: Boolean(m.fav) });
+export const publicItem = ({ delete_key, deleted, mime, lock, ...m }) => ({ ...m, locked: Boolean(lock), fav: Boolean(m.fav), embed: m.embed === null ? null : Boolean(m.embed) });
 
 export const setDeleted = (id, on) =>
   db.prepare('UPDATE media SET deleted = ? WHERE id = ?').run(on ? Date.now() : null, id);
+export const setLock = (id, lock) => db.prepare('UPDATE media SET lock = ? WHERE id = ?').run(lock, id);
 export const countOpen = (id) => db.prepare('UPDATE media SET opens = opens + 1 WHERE id = ?').run(id);
-export function edit(id, { name, fav }) {
+export function edit(id, { name, fav, embed }) {
   if (typeof name === 'string' && name.trim()) db.prepare('UPDATE media SET name = ? WHERE id = ?').run(name.trim().slice(0, 200), id);
   if (typeof fav === 'boolean') db.prepare('UPDATE media SET fav = ? WHERE id = ?').run(Number(fav), id);
+  if (embed === null || typeof embed === 'boolean') db.prepare('UPDATE media SET embed = ? WHERE id = ?').run(embed === null ? null : Number(embed), id);
+}
+
+/* Other formats people can download. Each is made once, one at a time, then kept. */
+export const formats = (m) => (m.kind === 'video' ? [] : m.kind === 'gif' ? ['mp4'] : ['png', 'jpg', 'webp'].filter((e) => e !== m.ext));
+const making = new Map();
+let line = Promise.resolve();
+export function convert(m, ext) {
+  const out = path.join(COPIES, `${m.id}.${ext}`);
+  if (!making.has(out)) {
+    const job = line.then(async () => {
+      if (await access(out).then(() => true, () => false)) return out;
+      const tmp = path.join(COPIES, `.${newKey()}.${ext}`);
+      try {
+        if (ext === 'mp4') {
+          await run('ffmpeg', ['-v', 'error', '-i', filePath(m), '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', tmp], { timeout: 180000 });
+        } else {
+          const img = sharp(filePath(m)).autoOrient();
+          if (ext === 'jpg') await img.flatten({ background: '#fff' }).jpeg({ quality: 92 }).toFile(tmp);
+          else await img.toFormat(ext, ext === 'webp' ? { quality: 90 } : {}).toFile(tmp);
+        }
+        await rename(tmp, out);
+        return out;
+      } finally { await rm(tmp, { force: true }); }
+    });
+    making.set(out, job);
+    line = job.catch(() => {});
+    job.catch(() => {}).finally(() => making.delete(out));
+  }
+  return making.get(out);
 }
 
 /* Deleted items stop working at once; their files are erased a day later so Undo can work. */
@@ -133,6 +168,7 @@ export async function purge(olderThan = 864e5) {
   for (const m of db.prepare('SELECT * FROM media WHERE deleted < ?').all(Date.now() - olderThan)) {
     await rm(filePath(m), { force: true });
     await rm(thumbPath(m.id), { force: true });
+    for (const ext of formats(m)) await rm(path.join(COPIES, `${m.id}.${ext}`), { force: true });
     db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
   }
 }

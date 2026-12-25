@@ -11,6 +11,20 @@ const PATHS = {
   left: '<path d="m15 5-7 7 7 7"/>',
   right: '<path d="m9 5 7 7-7 7"/>',
   check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
+  home: '<path d="M4 11.500 12 5l8 6.500V20h-5.500v-5h-5v5H4Z"/>',
+  files: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m4 16 4.500-4.500 4 4L15 13l5 4.500"/><circle cx="15" cy="9" r="1"/>',
+  rows: '<rect x="4" y="5" width="9" height="6" rx="1.500"/><rect x="16" y="5" width="4" height="6" rx="1.500"/><rect x="4" y="14" width="4" height="6" rx="1.500"/><rect x="11" y="14" width="9" height="6" rx="1.500"/>',
+  squares: '<rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/>',
+  table: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  open: '<path d="M14 5h5v5M19 5l-8 8M10 6H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.500"/><path d="M5 15a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2h8a1 1 0 0 1 1 1"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4"/>',
+  pencil: '<path d="m5 19 1-4L16 5l3 3L9 18Z"/>',
+  chat: '<path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/>',
+  wall: '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  share: '<path d="M12 15V4M8 7.500 12 4l4 3.500M6 12v7h12v-7"/>',
   play: '<path d="M8 5.500v13l11-6.500Z" fill="currentColor"/>',
 };
 export const icon = (name) =>
@@ -26,6 +40,7 @@ export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 /* Motion. Only transform and opacity ever move, so the browser can animate off the main thread. */
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 export const calm = () => reduced.matches || document.documentElement.dataset.motion === 'calm';
+const pace = () => (calm() ? 0 : document.documentElement.dataset.motion === 'quick' ? 0.55 : 1);
 /* A real spring, sampled once into a CSS easing curve. */
 function spring(damping) {
   const w = 9, wd = w * Math.sqrt(1 - damping ** 2), pts = [];
@@ -42,7 +57,7 @@ export const OUT = 'cubic-bezier(.2,.8,.2,1)';
 document.documentElement.style.setProperty('--spring', SPRING);
 document.documentElement.style.setProperty('--glide', GLIDE);
 export function move(el, frames, duration = 450, easing = GLIDE, options = {}) {
-  return el.animate(frames, { duration: calm() ? 1 : duration, easing, ...options });
+  return el.animate(frames, { duration: Math.max(1, duration * pace()), easing, ...options });
 }
 export const done = (animation) => animation.finished.catch(() => {});
 
@@ -73,7 +88,7 @@ export async function copy(text, label = 'Link copied') {
   } catch { // browsers only allow the modern way on https, so plain http addresses need this one
     const box = Object.assign(document.createElement('textarea'), { value: text });
     box.style.cssText = 'position:fixed;opacity:0';
-    const host = document.activeElement?.closest('[role=dialog]') || document.body;
+    const host = document.activeElement?.closest('dialog, [role=dialog]') || document.body;
     const back = document.activeElement;
     host.append(box);
     box.select();
@@ -83,4 +98,28 @@ export async function copy(text, label = 'Link copied') {
     if (!ok) return toast(text, { ms: 9000 });
   }
   toast(label);
+}
+
+/* A small question box. Resolves to the typed text, true for a plain question, or null if closed. */
+export function ask({ title, text = '', label, value = '', type = 'text', ok = 'Save', bad }) {
+  return new Promise((resolve) => {
+    const box = document.createElement('dialog');
+    box.className = 'ask';
+    box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text && `<p>${esc(text)}</p>`}
+      ${label ? `<input id="ask-value" type="${type}" aria-label="${esc(label)}" placeholder="${esc(label)}" maxlength="200" autocomplete="${type === 'password' ? 'new-password' : 'off'}" required>` : ''}
+      <div><button class="btn quiet" value="no" formnovalidate>Cancel</button><button class="btn ${bad ? 'danger' : ''}" value="yes">${esc(ok)}</button></div></form>`;
+    document.body.append(box);
+    const input = $('input', box);
+    if (input) input.value = value;
+    // Enter should press the main button, not Cancel, which comes first
+    input?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[value=yes]', box).click(); } });
+    box.addEventListener('click', (e) => { if (e.target === box) box.close('no'); });
+    box.addEventListener('close', () => {
+      resolve(box.returnValue === 'yes' ? (input ? input.value.trim() : true) : null);
+      box.remove();
+    });
+    box.showModal();
+    input?.select();
+    move(box, [{ opacity: 0, transform: 'translateY(16px) scale(.94)' }, { opacity: 1, transform: 'none' }], 420, SPRING);
+  });
 }

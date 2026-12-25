@@ -47,6 +47,10 @@ test('first start asks for a password, once', async () => {
   assert.equal((await (await call('GET', '/api/me')).json()).state, 'in');
 });
 
+test('page files are checked for updates on every visit', async () => {
+  for (const url of ['/', '/-/app.js', '/-/grid.js', '/-/app.css']) assert.equal((await fetch(site + url)).headers.get('cache-control'), 'no-cache', url);
+});
+
 test('strangers cannot list, change, upload or read settings', async () => {
   for (const [m, u] of [['GET', '/api/items'], ['GET', '/api/sharex'], ['PATCH', '/api/settings'], ['GET', '/api/events'], ['POST', '/api/delete']]) {
     assert.equal((await call(m, u, { headers: { cookie: '' }, ...(m !== 'GET' && { body: {} }) })).status, 401, u);
@@ -148,6 +152,89 @@ test('open galleries hear about ShareX uploads straight away', async () => {
   stop.abort();
   assert.match(text, /^event: add/);
   assert.ok(text.includes(u.item.id));
+});
+
+const BOT = { 'user-agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' };
+const as = (headers, url) => fetch(url, { headers, redirect: 'manual' });
+
+test('the embed switch: full embed, or just the file from the same link', async () => {
+  const set = (body) => call('PATCH', '/api/settings', { body });
+  await set({ embed: true, embedAuthor: 'By {site}', embedText: 'a {type}, {nope}', embedColorFrom: 'image', embedImage: 'small', embedDate: true });
+  const u = await upload(film('embed.gif'), 'embed.gif');
+  let page = await (await as(BOT, u.page)).text();
+  assert.match(page, /og:description" content="a GIF, {nope}"/);
+  assert.match(page, /twitter:card" content="summary"/);
+  assert.ok(page.includes(`theme-color" content="${u.item.color}"`));
+  const more = await (await fetch(/oembed" href="([^"]+)"/.exec(page)[1])).json();
+  assert.equal(more.author_name, 'By Perch');
+
+  await call('PATCH', `/api/items/${u.item.id}`, { body: { embed: false } }); // one file
+  const res = await as(BOT, u.page);
+  assert.equal(res.headers.get('content-type'), 'image/gif');
+  assert.equal(res.headers.get('vary'), 'User-Agent');
+  page = await (await fetch(u.page)).text(); // people still get the page, without embed text for other apps
+  assert.ok(page.includes('og:image') && !page.includes('og:title'));
+
+  await set({ embed: false }); // everything, except files that say otherwise
+  await call('PATCH', `/api/items/${u.item.id}`, { body: { embed: true } });
+  assert.match((await as(BOT, u.page)).headers.get('content-type'), /html/);
+  await set({ embed: true, embedAuthor: '', embedImage: 'large' });
+});
+
+test('a locked file needs its password everywhere', async () => {
+  const u = await upload(await png(), 'secret plans.png');
+  const lock = (password) => call('POST', `/api/items/${u.item.id}/lock`, { body: { password } });
+  const item = await (await lock('hunter2')).json();
+  assert.equal(item.locked, true);
+  assert.ok(!('lock' in item));
+  const copy = `${site}/-/as/${u.item.id}.jpg`;
+  for (const url of [u.page, u.file, copy]) assert.equal((await fetch(url)).status, 401, url);
+  assert.equal((await fetch(u.thumbnail)).status, 404);
+  assert.equal((await fetch(`${site}/-/oembed/${u.item.id}`)).status, 404);
+  const bot = await (await as(BOT, u.page)).text();
+  assert.ok(!bot.includes('secret plans') && !bot.includes('og:image'));
+  assert.equal((await call('GET', `/${u.item.id}.png`)).status, 200); // you always see your own
+
+  const attempt = (password) => fetch(`${u.page}/unlock`, { method: 'POST', body: new URLSearchParams({ password }), redirect: 'manual' });
+  assert.equal((await attempt('nope')).status, 401);
+  const ok = await attempt('hunter2');
+  assert.equal(ok.status, 303);
+  const pass = { cookie: ok.headers.get('set-cookie').split(';')[0] };
+  for (const url of [u.page, u.file, copy]) assert.equal((await as(pass, url)).status, 200, url);
+  await lock('changed');
+  assert.equal((await as(pass, u.file)).status, 401); // old visitors need the new password
+  for (let i = 0; i < 11; i++) await attempt('guess');
+  assert.equal((await attempt('changed')).status, 429);
+  await lock(null);
+  assert.equal((await fetch(u.file)).status, 200);
+});
+
+test('downloads in other formats', async () => {
+  const g = await upload(film('dl.gif'), 'dl.gif');
+  const p = await upload(await png(), 'dl.png');
+  const get = (name) => fetch(`${site}/-/as/${name}`);
+  const [mp4, again, jpg] = await Promise.all([get(`${g.item.id}.mp4`), get(`${g.item.id}.mp4`), get(`${p.item.id}.jpg`)]);
+  assert.deepEqual([mp4, again, jpg].map((r) => r.headers.get('content-type')), ['video/mp4', 'video/mp4', 'image/jpeg']);
+  assert.equal((await get(`${p.item.id}.mp4`)).status, 404);
+  assert.ok((await (await fetch(p.page)).text()).includes(`/-/as/${p.item.id}.webp`));
+  await call('PATCH', '/api/settings', { body: { shareDownload: 'off' } });
+  assert.ok(!(await (await fetch(p.page)).text()).includes('Download'));
+  assert.equal((await get(`${p.item.id}.jpg`)).status, 404);
+  await call('PATCH', '/api/settings', { body: { shareDownload: 'options' } });
+});
+
+test('links made from names and dates are safe and unique', async () => {
+  await call('PATCH', '/api/settings', { body: { linkStyle: 'name' } });
+  const ids = [];
+  for (const name of ['Héllo  Wörld!.png', 'health.png', '日本.png']) ids.push((await upload(await png(), name)).item.id);
+  assert.match(ids[0], /^he-llo-wo-rld-\w{4}$|^hello-world-\w{4}$/);
+  assert.match(ids[1], /^health-\w{4}$/);
+  assert.match(ids[2], /^file-\w{4}$/);
+  await call('PATCH', '/api/settings', { body: { linkStyle: 'date' } });
+  const d = await upload(await png(), 'x.png');
+  assert.match(d.item.id, /^\d{8}-\d{6}-\w{3}$/);
+  assert.equal((await fetch(d.file)).status, 200);
+  await call('PATCH', '/api/settings', { body: { linkStyle: 'short' } });
 });
 
 test('a new key retires the old one, and guessing passwords gets locked out', async () => {

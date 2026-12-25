@@ -10,23 +10,47 @@
 <link rel="stylesheet" href="-/app.css">
 </head>
 <body>
+<div id="backdrop" hidden></div>
 <div id="app" hidden>
-  <header>
-    <button id="home" class="brand" aria-label="Back to top"></button>
-    <nav id="filters" aria-label="Show"><i class="pill"></i></nav>
-    <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search" aria-label="Search by name" autocomplete="off"></label>
-    <button id="open-settings" class="round" aria-label="Settings" data-icon="sliders"></button>
+  <nav id="nav" aria-label="Pages">
+    <a class="brand" href="#home"><img src="-/icon.svg" width="34" height="34" alt=""><b id="brand"></b></a>
+    <div id="links"><i class="pill"></i>
+      <a href="#home" data-page="home"><span data-icon="home"></span><b>Home</b></a>
+      <a href="#files" data-page="files"><span data-icon="files"></span><b>Files</b></a>
+      <a href="#favorites" data-page="favorites"><span data-icon="heart"></span><b>Favorites</b></a>
+      <a href="#setup" data-page="setup"><span data-icon="sliders"></span><b>Settings</b></a>
+    </div>
     <button id="pick" class="btn"><span data-icon="plus"></span><b>Upload</b></button>
-    <input id="files" type="file" accept="image/*,video/*,.mkv" multiple hidden>
-  </header>
-  <main id="grid" aria-label="Your uploads"></main>
-  <section id="empty" hidden></section>
+    <p id="used"></p>
+    <input id="files-input" type="file" accept="image/*,video/*,.mkv" multiple hidden>
+  </nav>
+  <main id="main">
+    <section id="page-home" hidden>
+      <h1>Home</h1>
+      <div id="figures"></div>
+      <div id="mix"></div>
+      <div class="head"><h2>Recent</h2><a class="text" href="#files">See all files</a></div>
+      <div id="recent" class="grid"></div>
+      <div id="top-head" class="head"><h2>Most opened</h2></div>
+      <div id="top" class="grid"></div>
+    </section>
+    <section id="page-files" hidden>
+      <div class="tools">
+        <h1 id="title">Files</h1>
+        <div id="filters" class="chips" role="group" aria-label="Show"><i class="pill"></i></div>
+        <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search" aria-label="Search by name" autocomplete="off"></label>
+        <select id="sort" aria-label="Sort by"></select>
+        <div id="views" class="chips icons" role="group" aria-label="View"><i class="pill"></i></div>
+      </div>
+      <div id="grid" class="grid" aria-label="Your uploads"></div>
+      <div id="empty" hidden></div>
+    </section>
+    <section id="page-setup" hidden></section>
+  </main>
 </div>
 <div id="gate" hidden></div>
 <div id="drop" aria-hidden="true"><div><span data-icon="plus"></span><p>Drop to upload</p></div></div>
 <div id="viewer" role="dialog" aria-modal="true" aria-label="Viewer" hidden></div>
-<div id="shade" hidden></div>
-<aside id="settings" role="dialog" aria-modal="true" aria-label="Settings" inert></aside>
 <div id="selection" role="toolbar" aria-label="Selected items" inert></div>
 <div id="toasts" role="status"></div>
 <script type="module" src="-/app.js"></script>
