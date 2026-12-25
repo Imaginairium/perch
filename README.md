@@ -24,11 +24,24 @@ If you use a Cloudflare Tunnel, check its upload size limit. It can be lower tha
 to change only that one. **Which files get it** can limit the embed to videos, so images and GIFs show
 as just the picture. Discord remembers a link for about 30 minutes, so test with a new upload.
 
-Discord gives up on slow or very big files, and it only plays some kinds of video. So Perch makes a
-lighter copy for Discord when a file needs one, and keeps your original untouched. Videos become an
-MP4 that starts right away and stays under 45 MB. Videos longer than about 12 minutes that Discord
-can't play as they are will show only a picture. The copies are in `data/converted` and are made
-again if you delete them. Give a long clip a minute or two after uploading before you share it: a small spinner on it in Files means it isn't ready yet.
+Discord gives up on slow or very big files, and it only plays some kinds of video. So when a file
+needs it, Perch makes a smaller copy just for Discord. **Quality in Discord** sets how good that copy is:
+
+| | Biggest picture | Biggest file | Sent as it is, if Discord can play it |
+|---|---|---|---|
+| Fast | 720p | 20 MB | up to 8 MB |
+| Balanced | 1080p | 45 MB | up to 45 MB |
+| Best | 1440p | 48 MB | up to 48 MB |
+
+The longer the video, the fewer pixels fit under that size. Over about 12 minutes (5 on Fast), Discord may
+show only a picture.
+
+Your site always has full quality: people get your original there, or a full-size copy if browsers can't
+play it. If a smaller copy exists, a button on the page switches to it for slow connections, and
+**Settings → Links → Videos play** picks which one starts. Downloads are always your original.
+
+The copies are in `data/converted` and are made again if you delete them. Give a long clip a minute or
+two after uploading before you share it: a small spinner on it in Files means it isn't ready yet.
 
 Discord hides the address above a lone picture, but never above a video, and a site can't change that.
 **Copied video links** works around it by copying `[name](address)`, which Discord shows as just the
@@ -49,7 +62,7 @@ visitor already saved can't be taken back, so lock a file before you share it.
   the Files page, and “Use as background”, save right away.
 - Once a day the list of files, links and settings is copied to `data/backups`, for the last 7 days. The
   uploads themselves are not copied there, so still back up the whole `data` folder now and then.
-- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.4.0`.
+- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.5.0`.
 - To build it yourself instead of downloading it, use `compose.build.yaml`.
 - Files are stored and served exactly as you sent them, including any location info in phone photos.
 - Deleted files stop working at once. They are erased a day later, so Undo can work.

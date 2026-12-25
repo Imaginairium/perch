@@ -47,16 +47,13 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu }) {
       full = Object.assign(document.createElement('video'), { controls: true, autoplay: true, loop: m.duration < 30, playsInline: true });
       full.onplaying = () => full.classList.add('in');
       full.onloadeddata = () => full.classList.add('in');
-      full.onerror = () => { // a kind of video this browser can't play: try the version made for Discord
-        if (api.smooth && !full.src.includes(api.smooth(m))) full.src = api.smooth(m);
-        else if (stage === el) el.classList.add('broken');
-      };
+      full.onerror = () => { if (stage === el) el.classList.add('broken'); };
     } else {
       full = Object.assign(new Image(), { alt: m.name, draggable: false });
       full.onload = () => { full.classList.add('in'); low.style.opacity = 0; };
     }
     full.classList.add('full');
-    full.src = api.file(m);
+    full.src = api.watch(m);
     el.append(full);
     root.insertBefore(el, chrome[0]);
     return el;

@@ -75,12 +75,12 @@ function previewTags(m, s, base, copy) {
 }
 
 /* The page a shared link opens, including the tags Discord and others read for previews. */
-export function sharePage(m, base, copy, smooth) {
+export function sharePage(m, base, copy, play) {
   const s = settings();
   const src = `/${m.id}.${m.ext}`;
   const media = m.kind === 'video'
     ? `<video poster="/-/thumb/${m.id}.webp" width="${m.w}" height="${m.h}" controls autoplay muted loop playsinline>${
-      [s.shareVideo === 'smooth' && smooth, src, s.shareVideo !== 'smooth' && smooth].filter(Boolean).map((v) => `<source src="${v}">`).join('')}</video>`
+      (s.shareVideo === 'quick' ? [play.quick, play.full] : [play.full, play.quick]).filter(Boolean).map((v) => `<source src="${v}">`).join('')}</video>`
     : `<a href="${src}"><img src="${src}" width="${m.w}" height="${m.h}" alt="${esc(m.name)}" fetchpriority="high"></a>`;
   const note = filler(m, s, base)(s.shareText);
   const name = esc(m.name);
@@ -95,6 +95,7 @@ ${others.map((e) => row(`/-/as/${m.id}.${e}`, e, e.toUpperCase(), about[e])).joi
   const footer = [
     s.shareInfo ? `<div class="about"><strong>${name}</strong><span>${m.w} × ${m.h}, ${mb(m.size)}</span></div>` : '',
     note ? `<p>${esc(note)}</p>` : '',
+    play?.quick ? `<button class="btn quiet" id="quality" type="button" data-full="${play.full}" data-quick="${play.quick}" title="Switch between the best picture and quicker loading">Quality: ${s.shareVideo === 'quick' ? 'quick' : 'full'}</button>` : '',
     s.shareCopy ? '<button class="btn quiet" id="copy" type="button">Copy link</button>' : '',
     download,
   ].join('');

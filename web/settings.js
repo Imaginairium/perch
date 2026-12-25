@@ -60,11 +60,12 @@ const TABS = {
       ${toggle('embedDate', 'Send the upload date')}
     </div>
     ${toggle('fastPreviews', 'Load faster in Discord', 'Sends Discord a lighter copy of big images and GIFs. Your originals stay untouched, and the page still shows them.')}
+    ${choice('discordQuality', 'Quality in Discord', [['fast', 'Fast'], ['balanced', 'Balanced'], ['best', 'Best']], 'For videos and GIFs too big for Discord as they are. Fast is up to 720p, Balanced 1080p and Best 1440p. Long videos get fewer pixels, because Discord stops at 50 MB. After a change, your older files are redone in the background.')}
     ${choice('videoLink', 'Copied video links', [['plain', 'Normal'], ['name', 'Show the name'], ['hidden', 'Hide the link']], 'Discord always shows the address above a video. The last two copy it in a form that Discord shows as a name, or as a blank line. Paste those only in Discord: other apps and your browser show brackets.')}</div>
     <div class="discord" aria-label="Preview"><div class="msg-row"><i></i><div><b>You</b><a></a>
       <div class="card"><div><small class="site"></small><small class="author"></small><strong></strong><p></p></div><img alt=""></div><img class="bare" alt=""></div></div>
       <p class="note">Discord decides the final look. It also remembers a link for about 30 minutes, so test changes with a new upload.</p></div></div>`,
-  ['embed', 'embedFor', 'embedAuthor', 'embedSite', 'embedTitle', 'embedText', 'embedColor', 'embedColorFrom', 'embedImage', 'embedDate', 'fastPreviews', 'videoLink']],
+  ['embed', 'embedFor', 'embedAuthor', 'embedSite', 'embedTitle', 'embedText', 'embedColor', 'embedColorFrom', 'embedImage', 'embedDate', 'fastPreviews', 'discordQuality', 'videoLink']],
   links: ['Links', () => `
     ${field('publicUrl', 'Public address', 'The address friends use, such as https://i.example.com. Empty means whatever address you upload through. Discord only plays videos from https addresses.', 'type="url" placeholder="https://" pattern="https?:\\/\\/[^\\s\\/?#]+\\/*" title="Just the start of the address, such as https://i.example.com"')}
     ${choice('linkTo', 'Copied links open', [['page', 'A page'], ['file', 'Just the file']], 'Links straight to the file never show an embed in Discord.')}
@@ -72,7 +73,7 @@ const TABS = {
     ${field('maxMb', 'Biggest upload, in MB', '', 'type="number" min="1" max="102400" step="1" required')}
     <h2>The page people see</h2>
     ${choice('shareDownload', 'Download button', [['options', 'With format choices'], ['simple', 'Original only'], ['off', 'Hidden']], 'Format choices: PNG, JPG or WebP for images, and MP4 for GIFs.')}
-    ${choice('shareVideo', 'Videos play', [['smooth', 'The smooth version'], ['original', 'The original']], 'Very large videos have a smaller version that starts sooner. Downloads are always the original.')}
+    ${choice('shareVideo', 'Videos play', [['full', 'In full quality'], ['quick', 'In the quicker version']], 'People can switch while watching, if Discord needed a smaller version. Downloads are always the original.')}
     ${toggle('shareInfo', 'Show the name and size')}
     ${toggle('shareCopy', 'Show a Copy link button')}
     ${field('shareText', 'Your own line of text', 'You can use {name}, {date}, {opens} and the others from the Discord tab.', 'maxlength="300"')}`,

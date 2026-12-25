@@ -18,5 +18,5 @@ for type in gif mp4; do
 done
 page=$(sed -n 's/.*"page":"\([^"]*\)".*/\1/p' "$work/mp4.json")
 video=$(curl -sf -A Discordbot "$page" | sed -n 's/.*property="og:video" content="\([^"]*\)".*/\1/p')
-case "$video" in *.light.mp4) curl -sf -o /dev/null "$video" ;; *) echo "No Discord copy: $video"; exit 1 ;; esac
+case "$video" in *.web.mp4) curl -sf -o /dev/null "$video" ;; *) echo "No Discord copy: $video"; exit 1 ;; esac
 echo "Discord video copy works"

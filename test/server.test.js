@@ -210,7 +210,7 @@ test('the embed switch: full embed, or just the file from the same link', async 
 const tag = (page, name) => new RegExp(`(?:property|name)="${name}" content="([^"]*)"`).exec(page)?.[1];
 const probe = (bytes, name) => {
   writeFileSync(path.join(dir, name), bytes);
-  return execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', path.join(dir, name)]).toString();
+  return execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,width,height,pix_fmt', '-of', 'csv=p=0', path.join(dir, name)]).toString();
 };
 
 test('Discord gets a video it can play, and the original stays as it was', async () => {
@@ -223,12 +223,12 @@ test('Discord gets a video it can play, and the original stays as it was', async
     assert.equal(tag(page, 'og:video:type'), 'video/mp4');
     assert.equal(tag(page, 'twitter:card'), 'player');
     const link = tag(page, 'og:video');
-    assert.match(link, /\/-\/discord\/[\w-]+\.light\.mp4$/);
+    assert.match(link, /\/-\/discord\/[\w-]+\.(web|light-balanced)\.mp4$/);
     const res = await as({ ...BOT, range: 'bytes=0-' }, link);
     assert.equal(res.status, 206);
     const copy = Buffer.from(await res.arrayBuffer());
     assert.ok(copy.indexOf('moov') < copy.indexOf('mdat'), 'starts right away');
-    assert.match(probe(copy, 'check.mp4'), /^h264,yuv420p/);
+    assert.match(probe(copy, 'check.mp4'), /^h264,\d+,\d+,yuv420p/);
     assert.deepEqual(Buffer.from(await (await fetch(u.file)).arrayBuffer()), bytes);
     // with the embed off, videos still need the tags to play
     await call('PATCH', `/api/items/${u.item.id}`, { body: { embed: false } });
@@ -255,7 +255,7 @@ test('big pictures and GIFs get a lighter copy for Discord, which can be turned 
   for (const [bytes, name, mime] of [[noise, 'big.png', 'image/webp'], [gif, 'big.gif', 'image/gif']]) {
     const u = await upload(bytes, name);
     const link = tag(await (await as(BOT, u.page)).text(), 'og:image');
-    assert.match(link, /\.light\./);
+    assert.match(link, /\.light[.-]/);
     const res = await fetch(link);
     assert.equal(res.headers.get('content-type'), mime);
     const copy = Buffer.from(await res.arrayBuffer());
@@ -298,15 +298,41 @@ test('video links can be copied so Discord shows a name or nothing', async () =>
   assert.equal((await upload(clip, 'x.mp4')).url.slice(0, 4), 'http');
 });
 
-test('the page plays the smooth version when there is one', async () => {
-  const v = await upload(film('page.mp4', '-pix_fmt', 'yuv420p'), 'page.mp4');
-  await as(BOT, v.page); // waits until it is made
+test('full quality on the page, and the chosen quality in Discord', async () => {
+  const clip = film('sharp.mp4', '-pix_fmt', 'yuv420p', '-vf', 'scale=1600:900,noise=alls=70:allf=t', '-crf', '12', '-preset', 'ultrafast', '-movflags', '+faststart');
+  assert.ok(clip.length > 8e6 && clip.length < 45e6);
+  const v = await upload(clip, 'sharp.mp4');
   const sources = async () => [...(await (await fetch(v.page)).text()).matchAll(/<source src="([^"]+)"/g)].map((m) => m[1]);
-  const both = [`/-/discord/${v.item.id}.light.mp4`, `/${v.item.id}.mp4`];
-  assert.deepEqual(await sources(), both);
-  await call('PATCH', '/api/settings', { body: { shareVideo: 'original' } });
-  assert.deepEqual(await sources(), both.reverse());
-  await call('PATCH', '/api/settings', { body: { shareVideo: 'smooth' } });
+  const inDiscord = async () => tag(await (await as(BOT, v.page)).text(), 'og:video');
+  const own = `/${v.item.id}.mp4`;
+  assert.equal(await inDiscord(), v.file); // small enough as it is
+  assert.deepEqual(await sources(), [own]);
+
+  await call('PATCH', '/api/settings', { body: { discordQuality: 'fast' } });
+  let link;
+  for (let i = 0; i < 40 && !/light-fast/.test(link = await inDiscord()); i++) await new Promise((r) => setTimeout(r, 250));
+  const copy = Buffer.from(await (await fetch(link)).arrayBuffer());
+  assert.ok(copy.length < 8e6);
+  assert.match(probe(copy, 'fast.mp4'), /^h264,1280,720/);
+  const quick = new URL(link).pathname;
+  assert.deepEqual(await sources(), [own, quick]); // people still get the best first
+  assert.match(await (await fetch(v.page)).text(), /id="quality"/);
+  await call('PATCH', '/api/settings', { body: { shareVideo: 'quick' } });
+  assert.deepEqual(await sources(), [quick, own]);
+  await call('PATCH', '/api/settings', { body: { shareVideo: 'full', discordQuality: 'balanced' } });
+  assert.equal(await inDiscord(), v.file);
+  assert.equal((await as({}, link)).headers.get('location'), own); // a link Discord still remembers
+});
+
+test('videos browsers cannot play get a version they can, in full size', async () => {
+  const v = await upload(film('odd.mov', '-pix_fmt', 'yuv422p10le', '-c:v', 'libx264', '-vf', 'scale=640:360'), 'odd.mov');
+  const watch = `/-/watch/${v.item.id}`;
+  let to;
+  for (let i = 0; i < 40 && !/web/.test(to = (await as({}, site + watch)).headers.get('location')); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.match(probe(Buffer.from(await (await fetch(site + to)).arrayBuffer()), 'watch.mp4'), /^h264,640,360,yuv420p/);
+  await call('POST', `/api/items/${v.item.id}/lock`, { body: { password: 'hunter2' } });
+  assert.equal((await as({}, site + watch)).status, 404);
+  assert.equal((await as({}, site + to)).status, 404);
 });
 
 test('a locked file needs its password everywhere', async () => {

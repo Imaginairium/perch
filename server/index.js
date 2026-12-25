@@ -12,7 +12,7 @@ import { COPIES, DATA, DEFAULTS, FILES, kv, newKey, saveSettings, settings, THUM
 import * as media from './media.js';
 import { backup } from './backup.js';
 import { forPasting } from '../web/rules.js';
-import { forDiscord, onPreparing, prepareOlder, prepareSoon, readyVideo } from './previews.js';
+import { copyFile, forDiscord, onPreparing, prepareOlder, prepareSoon, tidy, versions } from './previews.js';
 import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.js';
 
 const root = path.join(import.meta.dirname, '..');
@@ -193,7 +193,12 @@ app.register(async (api) => {
     req.raw.on('close', () => listeners.delete(res));
   });
 
-  api.patch('/settings', (req) => saveSettings(req.body || {}));
+  api.patch('/settings', (req) => {
+    const before = settings();
+    const now = saveSettings(req.body || {});
+    if (now.discordQuality !== before.discordQuality || (now.fastPreviews && !before.fastPreviews)) prepareOlder().catch((e) => app.log.error(e));
+    return now;
+  });
   api.get('/sharex', (req, reply) => {
     const base = baseUrl(req);
     const config = {
@@ -267,11 +272,19 @@ app.post('/:id/unlock', async (req, reply) => {
 app.get('/-/discord/:file', async (req, reply) => {
   const m = media.getLive(req.params.file.split('.')[0]);
   if (!m || !auth.canSee(req, m)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
-  const copy = await forDiscord(m, 6000);
-  if (copy.file !== req.params.file) return reply.redirect(`/${m.id}.${m.ext}`, 302);
+  const copy = await copyFile(m, req.params.file);
+  if (!copy) { // made in another quality since this link was sent
+    const best = await forDiscord(m, 6000);
+    return reply.redirect(best.light ? `/-/discord/${best.file}` : `/${best.file}`, 302);
+  }
   // Discord asks for the same file several times in a row, so a cache in between may keep it for a minute.
   return reply.header('cache-control', m.lock ? 'private, no-cache' : 'public, max-age=60').header('content-security-policy', RAW_CSP).type(copy.mime)
     .sendFile(copy.file, COPIES, { cacheControl: false });
+});
+app.get('/-/watch/:id', async (req, reply) => {
+  const m = media.getLive(req.params.id);
+  if (!m || m.kind !== 'video' || !auth.canSee(req, m)) return reply.code(404).header('cache-control', 'no-store').send({ error: 'Not found' });
+  return reply.header('cache-control', 'no-cache').redirect((await versions(m)).full, 302);
 });
 app.get('/:name', async (req, reply) => {
   const [, id, ext] = /^([\w-]+?)(?:\.(\w+))?$/.exec(req.params.name) || [];
@@ -288,7 +301,7 @@ app.get('/:name', async (req, reply) => {
   const plain = !ext && discord && !wantsEmbed(m) && m.kind !== 'video';
   reply.header('cache-control', m.lock ? 'private, no-cache' : ASK);
   reply.header('vary', 'User-Agent');
-  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req), copy, await readyVideo(m)));
+  if (!ext && !plain) return reply.type('text/html').send(sharePage(m, baseUrl(req), copy, await versions(m)));
   if (copy?.light) return reply.type(copy.mime).header('content-security-policy', RAW_CSP).sendFile(copy.file, COPIES, { cacheControl: false });
   return reply.type(m.mime).header('content-security-policy', RAW_CSP).sendFile(`${m.id}.${m.ext}`, FILES, { cacheControl: false });
 });
@@ -304,7 +317,7 @@ setInterval(chores, 36e5).unref();
 
 const port = Number(process.env.PORT || 3400);
 await app.listen({ port, host: process.env.HOST || '0.0.0.0' });
-prepareOlder().catch((e) => app.log.error(e));
+tidy().then(prepareOlder).catch((e) => app.log.error(e));
 console.log(`Perch is running on port ${port}. Files are kept in ${DATA}`);
 
 for (const sig of ['SIGTERM', 'SIGINT']) {

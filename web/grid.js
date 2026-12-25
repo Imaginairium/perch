@@ -247,7 +247,7 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
       if (m.kind === 'video') Object.assign(el, { muted: true, loop: true, playsInline: true });
       el.className = 'peek';
       el.onload = el.onplaying = () => el.classList.add('in');
-      el.src = api.file(m);
+      el.src = api.watch(m);
       tile.querySelector('.open').append(el);
       el.play?.().catch(() => {});
       mine.el = el;

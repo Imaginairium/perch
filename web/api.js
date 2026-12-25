@@ -31,7 +31,7 @@ export const password = (current, next) => call('POST', '/api/password', { curre
 export const downloadSharex = () => { location.href = '/api/sharex'; };
 
 export const thumb = (m) => `/-/thumb/${m.id}.webp`;
-export const smooth = (m) => `/-/discord/${m.id}.light.mp4`;
+export const watch = (m) => (m.kind === 'video' ? `/-/watch/${m.id}` : file(m)); // full quality, in a form browsers can play
 export const file = (m) => `/${m.id}.${m.ext}`;
 
 /* fetch() can't report upload progress, so this one uses XMLHttpRequest. */
