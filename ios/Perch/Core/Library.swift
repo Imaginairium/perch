@@ -102,8 +102,9 @@ struct Memory: Identifiable { var id: Int; var items: [Item] }
     static let shared = Library()
 
     private(set) var access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-    /// Every photo, newest first. Views look at the version, because comparing thousands of photos takes time.
-    @ObservationIgnored private(set) var all: [Item] = []
+    /// Every photo, newest first. Views follow the version, because comparing thousands of photos takes time.
+    var all: [Item] { _ = version; return everything }
+    @ObservationIgnored private var everything: [Item] = []
     private(set) var version = 0
     private(set) var months: [Month] = []
     private(set) var shelves: [Filter: Shelf] = [:]
@@ -273,7 +274,7 @@ struct Memory: Identifiable { var id: Int; var items: [Item] }
             remoteBytes = next.bytes
             if trash != next.trash { trash = next.trash }
             if let b = next.built {
-                all = b.all
+                everything = b.all
                 // Working out where thousands of tiles move to would make scrolling stutter.
                 withAnimation(b.all.count < 3000 ? .snappy(duration: 0.35) : nil) {
                     version += 1
