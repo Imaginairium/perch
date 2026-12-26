@@ -18,6 +18,11 @@ import SwiftUI
     private(set) var lastDone = UserDefaults.standard.object(forKey: "lastDone") as? Date
     /// Photos iOS is still sending by itself.
     private(set) var withSystem = 0
+    /// Bytes a second, over the last half minute.
+    private(set) var speed = 0.0
+    /// About how many seconds are left, once there is enough to go by.
+    private(set) var eta: Double?
+    @ObservationIgnored private var arrivals: [(at: Date, bytes: Int, sent: Int)] = []
 
     var on = UserDefaults.standard.bool(forKey: "backup") {
         didSet {
@@ -101,6 +106,7 @@ import SwiftUI
                     await Library.shared.saveNow()
                     return
                 }
+                if state != .running { arrivals = []; speed = 0; eta = nil }
                 state = .running
                 awake()
                 try await work(list)
@@ -223,10 +229,23 @@ import SwiftUI
             for n in pieces {
                 try Task.checkCancellation()
                 let r = try await piece(job, upload, role, n)
+                measure(job.piece(role, n))
                 if r.state == "done" { return r.photo }
             }
         }
         throw PerchError(status: 410, message: "The server is missing a piece")
+    }
+
+    private func measure(_ file: URL) {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
+        arrivals.append((.now, size, sent))
+        arrivals.removeAll { $0.at.timeIntervalSinceNow < -30 }
+        guard let first = arrivals.first, let last = arrivals.last else { return }
+        let time = last.at.timeIntervalSince(first.at)
+        guard time > 3 else { return }
+        speed = Double(arrivals.dropFirst().reduce(0) { $0 + $1.bytes }) / time
+        let pace = Double(last.sent - first.sent) / time
+        eta = pace > 0 && time > 8 ? Double(left) / pace : nil
     }
 
     /// A short gap in the connection only costs one piece, not the whole photo.

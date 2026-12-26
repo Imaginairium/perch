@@ -27,6 +27,9 @@ struct RemotePhoto: Codable, Identifiable, Hashable, Sendable {
     var isLive: Bool { deleted == nil && !purged }
     var date: Date { Date(timeIntervalSince1970: taken / 1000) }
     var allBytes: Int64 { size + parts.reduce(0) { $0 + $1.size } }
+    /// iPhones only save screenshots as PNG.
+    var isScreenshot: Bool { ext == "png" && name.hasPrefix("IMG_") }
+    var isWide: Bool { kind == "image" && h > 0 && w * 2 > h * 5 }
     func has(_ role: String) -> Bool { parts.contains { $0.role == role } }
 }
 
