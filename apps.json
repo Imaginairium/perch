@@ -37,6 +37,16 @@
       ],
       "versions": [
         {
+          "version": "1.2.0",
+          "buildVersion": "1",
+          "date": "2026-12-26T05:18:41Z",
+          "localizedDescription": "- A new look: bigger pictures grouped by day, a Backup page with a progress ring, and a strip of previews under each photo.\n- Collections sort themselves: On this day, Favorites, Videos, Live Photos, Screenshots and more.\n- Years and Months, and a search for months, names and kinds.\n- Light and dark mode, or the same as your iPhone, under Settings.\n- Backup shows its speed and about how long it still takes.\n- Copy a link straight from the Files page.\n- About Perch, with the project on GitHub and credits.",
+          "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.2.0/Perch.ipa",
+          "size": 1090073,
+          "minOSVersion": "17.0",
+          "sha256": "79bb196f7977fce83bf1b03bed4d6b6a316c3effe412592d72fe049469835897"
+        },
+        {
           "version": "1.1.0",
           "buildVersion": "1",
           "date": "2026-12-26T03:00:24Z",
@@ -65,11 +75,11 @@
           "NSLocalNetworkUsageDescription": "At home, Perch can send photos straight to your server, which is much faster."
         }
       },
-      "version": "1.1.0",
-      "versionDate": "2026-12-26T03:00:24Z",
-      "versionDescription": "- Files keeps uploads from your iPhone and your PC apart. Tap Everything to see them together. Needs Perch 0.9.\n- Starts faster and scrolls more smoothly with thousands of photos.\n- Sends four photos at a time, and carries on by itself after a short gap in the connection.\n- Slows down when the iPhone gets hot, and copes better when it is nearly full.\n- Tells you when your server or the app needs an update, so the two keep working together.",
-      "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.1.0/Perch.ipa",
-      "size": 888657,
+      "version": "1.2.0",
+      "versionDate": "2026-12-26T05:18:41Z",
+      "versionDescription": "- A new look: bigger pictures grouped by day, a Backup page with a progress ring, and a strip of previews under each photo.\n- Collections sort themselves: On this day, Favorites, Videos, Live Photos, Screenshots and more.\n- Years and Months, and a search for months, names and kinds.\n- Light and dark mode, or the same as your iPhone, under Settings.\n- Backup shows its speed and about how long it still takes.\n- Copy a link straight from the Files page.\n- About Perch, with the project on GitHub and credits.",
+      "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.2.0/Perch.ipa",
+      "size": 1090073,
       "screenshotURLs": [
         "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/photos.jpg",
         "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/viewer.jpg",
