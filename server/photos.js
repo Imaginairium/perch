@@ -333,7 +333,7 @@ async function makeShared(p) {
     else {
       await readable(p, (img) => (p.ext === 'png' ? img.png() : p.ext === 'webp' || p.ext === 'avif' ? img.webp({ quality: 92 }) : img.jpeg({ quality: 93 })).toFile(tmp));
     }
-    const item = await addMedia(tmp, `${p.name}.${p.ext}`);
+    const item = await addMedia(tmp, `${p.name}.${p.ext}`, 'phone');
     db.prepare('UPDATE photos SET shared = ? WHERE id = ?').run(item.id, p.id);
     touch.run(p.id);
     return { item, fresh: true };

@@ -5,6 +5,7 @@ Each version needs a heading like the ones below.
 
 ## 1.1.0
 
+- Files keeps uploads from your iPhone and your PC apart. Tap Everything to see them together. Needs Perch 0.9.
 - Starts faster and scrolls more smoothly with thousands of photos.
 - Sends four photos at a time, and carries on by itself after a short gap in the connection.
 - Slows down when the iPhone gets hot, and copes better when it is nearly full.

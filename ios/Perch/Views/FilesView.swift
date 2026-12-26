@@ -1,40 +1,76 @@
 import PhotosUI
 import SwiftUI
 
+/// Uploads from the iPhone and from the PC stay apart, until you ask for everything.
+enum Origin: String, CaseIterable { case phone = "iPhone", pc = "PC", all = "Everything" }
+
 struct FilesView: View {
     @State private var files = Files.shared
+    @State private var library = Library.shared
+    @AppStorage("origin") private var origin = Origin.phone
     @State private var kind = "all"
     @State private var search = ""
+    @State private var shown: [Media] = []
     @State private var picked: [PhotosPickerItem] = []
     @State private var pickPhotos = false
     @State private var pickFiles = false
-    @State private var open: FileItem?
-    @State private var deleting: FileItem?
+    @State private var open: Opened?
+    @State private var deleting: Media?
     @Namespace private var space
+    private struct Opened: Identifiable { let id: String; let items: [Media] }
 
-    private var shown: [FileItem] {
-        files.items.filter { (kind == "all" || (kind == "fav" ? $0.fav : $0.kind == kind)) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
+    /// What decides which files are on screen.
+    private struct Choice: Equatable { var origin: Origin; var kind: String; var search: String; var files: [FileItem]; var photos: Int }
+    /// Servers before 0.9 don't say where a file came from, so there is nothing to choose.
+    private var canSplit: Bool { files.items.allSatisfy { $0.source != nil } }
+
+    private func choose() {
+        func takes(_ kindOf: String, _ fav: Bool, _ name: String) -> Bool {
+            (kind == "all" || kind == "link" || (kind == "fav" ? fav : kindOf == kind)) && (search.isEmpty || name.localizedCaseInsensitiveContains(search))
+        }
+        let from = canSplit ? origin : .all
+        let uploads = files.items.filter { (from == .all || $0.source == (from == .pc ? "pc" : "phone")) && takes($0.kind, $0.fav, $0.name) }
+        var photos: [Item] = []
+        if canSplit, from != .pc, kind != "link" {
+            let there = Set(files.items.lazy.filter { from == .all || $0.source == "phone" }.map(\.id)) // a shared photo is there once, as the copy with the link
+            photos = library.inPerch.filter { i in
+                guard let p = i.remote, p.shared.map(there.contains) != true else { return false }
+                return takes(p.kind, p.fav, p.name)
+            }
+        }
+        // Both lists are newest first already.
+        var all: [Media] = []
+        all.reserveCapacity(uploads.count + photos.count)
+        var (u, p) = (0, 0)
+        while u < uploads.count || p < photos.count {
+            if p == photos.count || (u < uploads.count && uploads[u].date >= photos[p].date) { all.append(.file(uploads[u])); u += 1 } else { all.append(.photo(photos[p])); p += 1 }
+        }
+        shown = all
     }
 
     var body: some View {
         NavigationStack {
             GeometryReader { g in
                 let n = max(2, Int(g.size.width / 180))
-                let side = (g.size.width - 32 - CGFloat(n - 1) * 12) / CGFloat(n)
+                let side = max(1, (g.size.width - 32 - CGFloat(n - 1) * 12) / CGFloat(n))
                 ScrollView {
+                    if canSplit {
+                        Picker("Uploaded from", selection: $origin) { ForEach(Origin.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                            .pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 8)
+                    }
                     ForEach(files.sending) { s in
                         VStack(alignment: .leading, spacing: 8) { Text(s.name).font(.subheadline).lineLimit(1); ProgressView(value: s.progress) }
                             .padding(14).background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16)).padding(.horizontal, 16)
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 12), count: n), spacing: 16) {
-                        ForEach(shown) { f in
-                            Button { open = f } label: { card(f, side) }.buttonStyle(Press()).contextMenu { menu(f) }
+                        ForEach(shown) { m in
+                            Button { open = Opened(id: m.id, items: shown) } label: { card(m, side) }.buttonStyle(Press()).contextMenu { menu(m) }
                         }
                     }
                     .padding(16)
+                    if shown.isEmpty, files.sending.isEmpty { empty.padding(.top, 60) }
                 }
-                .refreshable { await files.refresh() }
-                .overlay { if shown.isEmpty, files.sending.isEmpty { empty } }
+                .refreshable { await files.refresh(); try? await library.sync() }
             }
             .navigationTitle("Files")
             .searchable(text: $search, prompt: "Search names")
@@ -42,7 +78,7 @@ struct FilesView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Picker("Show", selection: $kind) {
-                            Text("All files").tag("all"); Text("Favorites").tag("fav"); Text("Images").tag("image"); Text("GIFs").tag("gif"); Text("Videos").tag("video")
+                            Text("All files").tag("all"); Text("Favorites").tag("fav"); Text("With a link").tag("link"); Text("Images").tag("image"); Text("GIFs").tag("gif"); Text("Videos").tag("video")
                         }
                     } label: { Label("Show", systemImage: kind == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") }
                 }
@@ -70,47 +106,63 @@ struct FilesView: View {
                     return f.url
                 } })
             }
-            .confirmationDialog("Delete this file?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { f in
-                Button("Delete", role: .destructive) { Task { await attempt { try await files.delete([f]) } } }
-            } message: { _ in Text("Its link stops working right away.") }
+            .confirmationDialog("Delete this file?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
+                if let i = m.item { DeleteButtons(items: [i]) { _ in } } else if let f = m.file {
+                    Button("Delete", role: .destructive) { Task { await attempt { try await files.delete([f]) } } }
+                }
+            } message: { m in if let i = m.item { DeleteButtons.explain([i]) } else { Text("Its link stops working right away.") } }
         }
         .task { await files.refresh() }
-        .fullScreenCover(item: $open) { f in ViewerView(items: shown.map(Media.file), start: f.id).zoomed(f.id, space) }
+        .onChange(of: Choice(origin: origin, kind: kind, search: search, files: files.items, photos: library.inPerchVersion), initial: true) { choose() }
+        .fullScreenCover(item: $open) { o in ViewerView(items: o.items, start: o.id).zoomed(o.id, space) }
     }
 
     @ViewBuilder private var empty: some View {
         if let e = files.error {
             ContentUnavailableView { Label("Can't load your files", systemImage: "wifi.exclamationmark") } description: { Text(e) } actions: { Button("Try again") { Task { await files.refresh() } }.buttonStyle(.bordered) }
-        } else if !files.loaded { ProgressView() } else if files.items.isEmpty {
-            ContentUnavailableView("No files yet", systemImage: "link", description: Text("Upload something with + and its link is copied, ready to paste."))
+        } else if !files.loaded { ProgressView() } else if kind == "all", search.isEmpty {
+            ContentUnavailableView(origin == .pc && canSplit ? "Nothing from your PC yet" : "No files yet", systemImage: "link", description: Text(origin == .pc && canSplit ? "What you upload with ShareX or the site shows up here." : "Upload something with + and its link is copied, ready to paste."))
         } else { ContentUnavailableView("Nothing matches", systemImage: "magnifyingglass") }
     }
-    private func card(_ f: FileItem, _ side: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Thumb(media: .file(f), side: side).clipShape(.rect(cornerRadius: 16)).source(f.id, space)
+    private func card(_ m: Media, _ side: CGFloat) -> some View {
+        let kind = m.file?.kind ?? m.remote?.kind ?? "image"
+        let locked = m.file?.locked ?? false
+        return VStack(alignment: .leading, spacing: 6) {
+            Thumb(media: m, side: side).clipShape(.rect(cornerRadius: 16)).source(m.id, space)
                 .overlay(alignment: .bottomTrailing) {
                     HStack(spacing: 5) {
-                        if f.fav { Image(systemName: "heart.fill") }
-                        if f.locked { Image(systemName: "lock.fill") }
-                        if f.kind == "gif" { Text("GIF") }
-                        if f.kind == "video" { Text(clock(f.duration ?? 0)).monospacedDigit() }
+                        if m.isFavorite { Image(systemName: "heart.fill") }
+                        if locked { Image(systemName: "lock.fill") }
+                        if kind == "gif" { Text("GIF") }
+                        if kind == "video" { Text(clock(m.file?.duration ?? m.remote?.duration ?? 0)).monospacedDigit() }
                     }
                     .font(.caption2.bold()).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(.black.opacity(f.fav || f.locked || f.kind != "image" ? 0.55 : 0), in: .capsule).padding(8)
+                    .background(.black.opacity(m.isFavorite || locked || kind != "image" ? 0.55 : 0), in: .capsule).padding(8)
                 }
-            Text(f.name).font(.subheadline.weight(.medium)).lineLimit(1)
-            Text("\(f.size.bytes), \(f.date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(m.file?.name ?? m.remote?.name ?? "").font(.subheadline.weight(.medium)).lineLimit(1)
+            Text("\((m.file?.size ?? m.remote?.allBytes ?? 0).bytes), \(m.date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(width: side)
     }
-    @ViewBuilder private func menu(_ f: FileItem) -> some View {
-        Button("Copy link", systemImage: "link") { copy(Session.shared.link(f)) }
-        if let url = URL(string: Session.shared.link(f)) { ShareLink(item: url) }
-        Button(f.fav ? "Remove from favorites" : "Add to favorites", systemImage: f.fav ? "heart.slash" : "heart") { Task { await attempt { try await files.edit(f, ["fav": !f.fav]) } } }
+    @ViewBuilder private func menu(_ m: Media) -> some View {
+        if let f = m.file {
+            Button("Copy link", systemImage: "link") { copy(Session.shared.link(f)) }
+            if let url = URL(string: Session.shared.link(f)) { ShareLink(item: url) }
+            Button(f.fav ? "Remove from favorites" : "Add to favorites", systemImage: f.fav ? "heart.slash" : "heart") { Task { await attempt { try await files.edit(f, ["fav": !f.fav]) } } }
+            if let source = f.source {
+                Button(source == "phone" ? "Move to PC uploads" : "Move to iPhone uploads", systemImage: source == "phone" ? "desktopcomputer" : "iphone") {
+                    Task { await attempt { try await files.edit(f, ["source": source == "phone" ? "pc" : "phone"]) } }
+                }
+            }
+        } else if let i = m.item {
+            Button("Copy link", systemImage: "link") { Task { await attempt { copy(try await publicLink(i)) } } }
+            Button(i.isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: i.isFavorite ? "heart.slash" : "heart") { Task { await attempt { try await library.setFavorite([i], !i.isFavorite) } } }
+        }
         Divider()
-        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = f }
+        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = m }
     }
     private func send(_ list: [() async throws -> URL]) {
+        if origin == .pc { origin = .phone } // so you see it arrive
         Task {
             var links: [String] = []
             for get in list {

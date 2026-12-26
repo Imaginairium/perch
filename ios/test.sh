@@ -11,7 +11,7 @@ node server/index.js >"$work/server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true; tail -30 "$work/server.log"' EXIT
 for _ in $(seq 30); do curl -sf localhost:3400/health >/dev/null && break; sleep 1; done
-curl -sf -H 'content-type: application/json' -d '{"password":"just for testing"}' localhost:3400/api/setup >/dev/null
+curl -sf -H 'content-type: application/json' -d '{"password":"just for testing"}' -c "$work/cookies" localhost:3400/api/setup >/dev/null
 
 for i in 1 2 3 4 5 6 7 8; do
   ffmpeg -v error -f lavfi -i "gradients=s=1600x1200:seed=$i:n=5:d=1" -frames:v 1 "$work/media/scene$i.jpg"
@@ -23,6 +23,9 @@ ffmpeg -v error -f lavfi -i "gradients=s=1280x720:seed=4:speed=0.02:r=30" -f lav
 ffmpeg -v error -y -f lavfi -i "testsrc2=s=1920x1080:r=30,noise=alls=60:allf=t" -t 3 -c:v libx264 -crf 24 -pix_fmt yuv420p "$work/media/big.mov" # needs several pieces
 ffmpeg -v error -f lavfi -i "gradients=s=900x1600:seed=77:n=4:d=1" -frames:v 1 "$work/later/late.jpg"
 ls -la "$work/media"
+# Something from a PC, which the app should keep apart from the phone's own.
+ffmpeg -v error -f lavfi -i "gradients=s=1200x800:seed=50:n=3:d=1" -frames:v 1 "$work/from-the-pc.png"
+curl -sf -b "$work/cookies" -H 'x-perch: 1' -F "file=@$work/from-the-pc.png" localhost:3400/api/upload >/dev/null
 
 (cd ios && xcodegen generate -q)
 phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const k=Object.keys(d).filter(x=>x.includes("iOS")&&d[x].some(p=>p.name==="iPhone 17")).sort((a,b)=>a.localeCompare(b,"en",{numeric:true})).pop();console.log(d[k].find(p=>p.name==="iPhone 17").udid)')
@@ -44,7 +47,7 @@ add() { # a simulator that has just started sometimes isn't ready for this yet, 
 }
 add "$work/media/scene1.jpg"
 for f in "$work"/media/*; do [ "$(basename "$f")" = scene1.jpg ] || add "$f"; done
-(set +e; while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; add "$work/later/late.jpg"
+(set +e; while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; echo "adding late.jpg $(date +%T)"; add "$work/later/late.jpg"; echo "added $(date +%T)"
   while [ ! -e "$shots/still-away" ]; do sleep 0.3; done
   node ios/check.mjs "$work" away >"$work/away.log" 2>&1) &
 adder=$!

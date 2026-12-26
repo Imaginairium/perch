@@ -32,7 +32,7 @@
       <h1>Home</h1>
       <div id="figures"></div>
       <div id="mix"></div>
-      <div class="head"><h2>Recent</h2><a class="text" href="#files">See all files</a></div>
+      <div class="head"><h2>Recent</h2><div class="chips devices" role="group" aria-label="Uploaded from" hidden><i class="pill"></i></div><a class="text" href="#files">See all files</a></div>
       <div id="recent" class="grid"></div>
       <div id="top-head" class="head"><h2>Most opened</h2></div>
       <div id="top" class="grid"></div>
@@ -40,6 +40,7 @@
     <section id="page-files" hidden>
       <div class="tools">
         <h1 id="title">Files</h1>
+        <div class="chips devices" role="group" aria-label="Uploaded from" hidden><i class="pill"></i></div>
         <div id="filters" class="chips" role="group" aria-label="Show"><i class="pill"></i></div>
         <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search" aria-label="Search by name" autocomplete="off"></label>
         <select id="sort" aria-label="Sort by"></select>

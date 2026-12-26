@@ -61,7 +61,7 @@ function paintLayout(s) {
 /* ---------- Files ---------- */
 let active; // the grid the open file came from
 const open = (from) => (id) => {
-  if (settings.onClick === 'copy') return copyMany([id]);
+  if (settings.onClick === 'copy') return copyPicked([id]);
   active = from();
   viewer.open(id);
 };
@@ -90,6 +90,7 @@ const photos = createPhotos($('#page-photos'), {
   onChanged: (list) => {
     if (!list.length) return;
     showPhotos();
+    if (page !== 'photos') update();
     for (const p of list) if (!p.deleted) viewer.changed(p);
     viewer.gone(list.filter((p) => p.deleted).map((p) => p.id));
   },
@@ -104,7 +105,7 @@ function showPhotos() {
 
 /* ---------- Right-click menu ---------- */
 function fileMenu(from) {
-  return (ids, x, y) => openMenu(x, y, ids.length > 1 ? itemsForMany(ids) : itemsFor(all.get(ids[0]), false, from));
+  return (ids, x, y) => openMenu(x, y, ids.length > 1 ? itemsForMany(ids) : photos.has(ids[0]) ? photos.menu(ids, from() !== grid, from()) : itemsFor(all.get(ids[0]), false, from));
 }
 function itemsFor(m, inViewer, from = () => active) {
   const full = embeds(m, settings);
@@ -130,12 +131,25 @@ function itemsFor(m, inViewer, from = () => active) {
     m.kind === 'image' && (settings.backdrop === m.id
       ? { icon: 'wall', label: 'Remove as background', run: () => change({ backdrop: '' }) }
       : { icon: 'wall', label: 'Use as background', run: () => change({ backdrop: m.id }) }),
+    split && { icon: 'files', label: m.source === 'phone' ? 'Move to PC uploads' : 'Move to iPhone uploads', run: () => edit(m.id, { source: m.source === 'phone' ? 'pc' : 'phone' }) },
     !inViewer && from() === grid && { icon: 'check', label: 'Select', run: () => grid.select(m.id) },
     null,
     { icon: 'trash', label: 'Delete', danger: true, run: () => (inViewer ? viewer.remove(m.id) : remove([m.id])) },
   ].filter((item) => item !== false && item !== undefined);
 }
 function itemsForMany(ids) {
+  const [files, backedUp] = sorted(ids);
+  if (backedUp.length) {
+    const loved = files.every((id) => all.get(id).fav) && backedUp.every((id) => photos.get(id).fav);
+    return [
+      { icon: 'link', label: `Copy ${ids.length} links`, run: () => copyPicked(ids) },
+      { icon: 'down', label: `Download ${ids.length} files`, run: async () => { await download(files.map((id) => all.get(id))); photos.save(backedUp); } },
+      { icon: 'heart', label: loved ? 'Remove from favorites' : 'Add to favorites', run: () => { files.forEach((id) => edit(id, { fav: !loved })); photos.fav(backedUp, !loved); } },
+      null,
+      { icon: 'x', label: 'Clear selection', run: () => grid.clearSelection() },
+      { icon: 'trash', label: `Delete ${ids.length} files`, danger: true, run: () => removePicked(ids) },
+    ];
+  }
   const list = ids.map((id) => all.get(id));
   const faved = list.every((m) => m.fav);
   const full = list.every((m) => embeds(m, settings));
@@ -166,6 +180,17 @@ $('#page-files').addEventListener('contextmenu', (e) => {
   ]);
 });
 
+/* A selection can hold both files and photos from the phone's library. */
+const sorted = (ids) => [ids.filter((id) => !photos.has(id)), ids.filter(photos.has)];
+function copyPicked(ids) {
+  const [files, backedUp] = sorted(ids);
+  return backedUp.length ? photos.share(backedUp, files.map((id) => links(all.get(id)).paste)) : copyMany(files);
+}
+function removePicked(ids) {
+  const [files, backedUp] = sorted(ids);
+  if (files.length) remove(files);
+  if (backedUp.length) photos.remove(backedUp);
+}
 function copyMany(ids) {
   const list = ids.map((id) => all.get(id)).filter(Boolean);
   const text = list.length === 1 ? 'Link copied' : `${list.length} links copied`;
@@ -220,6 +245,44 @@ async function setLock(list, password, message) {
 
 const shortLinks = createLinks($('#page-links'), { base: () => settings.publicUrl || base });
 
+/* ---------- iPhone and PC ---------- */
+/* They stay apart until you ask for everything. The choice is kept in this browser. */
+const DEVICES = [['pc', 'PC'], ['phone', 'iPhone'], ['all', 'Everything']];
+let device = 'pc';
+try { if (DEVICES.some(([v]) => v === localStorage.device)) device = localStorage.device; } catch { /* no storage: start with the PC */ }
+let split = false; // there is nothing to keep apart until a phone has sent something
+function pool() {
+  const files = [...all.values()];
+  if (!split) return files;
+  if (device === 'pc') return files.filter((m) => m.source !== 'phone');
+  const mine = device === 'all' ? files : files.filter((m) => m.source === 'phone');
+  const shown = new Set(mine.map((m) => m.id));
+  return mine.concat(photos.list().filter((p) => !shown.has(p.shared))); // a shared photo is there once, as the copy with the link
+}
+const switches = $$('.devices');
+for (const el of switches) {
+  el.insertAdjacentHTML('beforeend', DEVICES.map(([v, t]) => `<button data-device="${v}">${t}</button>`).join(''));
+  el.addEventListener('click', (e) => {
+    const v = e.target.closest('button')?.dataset.device;
+    if (!v || v === device) return;
+    device = v;
+    try { localStorage.device = v; } catch { /* it lasts until the page closes */ }
+    grid.clearSelection();
+    paintDevices();
+    if (page !== 'home') scrollTo({ top: 0 });
+    update();
+  });
+}
+function paintDevices() {
+  split ||= photos.size > 0 || [...all.values()].some((m) => m.source === 'phone');
+  for (const el of switches) {
+    el.hidden = !split;
+    $$('button', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.device === device));
+    slidePill(el);
+  }
+  $('#filters [data-filter=link]').hidden = !split;
+}
+
 /* ---------- Pages ---------- */
 const PAGES = { home: ['page-home'], files: ['page-files', 'Files'], photos: ['page-photos'], favorites: ['page-files', 'Favorites'], links: ['page-links'], setup: ['page-setup'] };
 const scrolls = {};
@@ -245,13 +308,15 @@ function go() {
   if (page === 'setup') panel.show();
   if (page === 'links') shortLinks.refresh();
   if (page === 'photos') { showPhotos(); photos.open(); }
+  paintDevices();
   if (id === 'page-files') { slidePill($('#filters')); slidePill($('#views')); }
   scrollTo({ top: scrolls[page] || 0, behavior: 'instant' });
   if (before !== id) move($(`#${id}`), [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 460);
 }
 addEventListener('hashchange', go);
 
-const FILTERS = [['all', 'All'], ['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos'], ['locked', 'Locked']];
+const FILTERS = [['all', 'All'], ['image', 'Images'], ['gif', 'GIFs'], ['video', 'Videos'], ['link', 'With a link'], ['locked', 'Locked']];
+const takes = (m) => filter === 'all' || (filter === 'locked' ? m.locked : filter === 'link' ? !m.photo : m.kind === filter);
 const VIEWS = [['rows', 'Photo rows'], ['squares', 'Cards'], ['table', 'Table']];
 const byName = new Intl.Collator(undefined, { numeric: true }).compare; // far quicker than localeCompare
 const SORTS = { new: ['Newest', (a, b) => b.created - a.created], old: ['Oldest', (a, b) => a.created - b.created], big: ['Largest', (a, b) => b.size - a.size],
@@ -272,28 +337,30 @@ $('#filters').addEventListener('click', (e) => {
 $('#views').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.view; if (v) change({ view: v }); });
 $('#sort').addEventListener('change', (e) => { scrollTo({ top: 0 }); change({ sort: e.target.value }); });
 $('#search').addEventListener('input', (e) => { query = e.target.value.trim(); update(); });
-addEventListener('resize', () => { for (const id of ['#links', '#filters', '#views']) slidePill($(id)); });
+addEventListener('resize', () => { for (const id of ['#links', '#filters', '#views']) slidePill($(id)); switches.forEach(slidePill); });
 
 function update(animate = true) {
+  if (!split) paintDevices();
   const every = [...all.values()];
   const bytes = every.reduce((n, m) => n + m.size, 0);
   $('#used').textContent = `${every.length} ${every.length === 1 ? 'file' : 'files'}, ${size(bytes)}`;
   if (page === 'home') return home(every, bytes, animate);
   if (page === 'setup' || page === 'links' || page === 'photos') return;
   const q = query.toLowerCase();
-  const list = every
-    .filter((m) => (page !== 'favorites' || m.fav) && (filter === 'all' || (filter === 'locked' ? m.locked : m.kind === filter)) && (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase() === q))
+  const list = pool()
+    .filter((m) => (page !== 'favorites' || m.fav) && takes(m) && (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase() === q))
     .sort(SORTS[settings.sort][1]);
   grid.set(list, animate);
   const empty = $('#empty');
   const was = empty.hidden;
   empty.hidden = list.length > 0;
   if (empty.hidden) return;
-  empty.innerHTML = !all.size ? firstTime
+  const where = !split || device === 'all' ? '' : device === 'phone' ? ' from your iPhone' : ' from your PC';
+  empty.innerHTML = !all.size && !photos.size ? firstTime
     : query ? `<h2>No match for “${esc(query)}”</h2><p>Search looks at names. Try fewer letters.</p>`
       : filter === 'locked' ? '<h2>Nothing is locked</h2><p>Right-click a file and choose “Lock with a password”.</p>'
-        : page === 'favorites' ? '<h2>No favorites here yet</h2><p>Right-click a file and add it to your favorites.</p>'
-          : `<h2>No ${{ image: 'images', gif: 'GIFs', video: 'videos' }[filter]} yet</h2><p>They'll show up here as you upload them.</p>`;
+        : page === 'favorites' ? `<h2>No favorites${where} yet</h2><p>Right-click a file and add it to your favorites.</p>`
+          : `<h2>No ${{ all: 'uploads', link: 'links', image: 'images', gif: 'GIFs', video: 'videos' }[filter]}${where} yet</h2><p>They'll show up here as you upload them.</p>`;
   if (was) move(empty, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 500, SPRING);
 }
 const firstTime = `<h2>Nothing here yet</h2><p>Drop files anywhere on this page, paste a screenshot, or connect ShareX.</p><button class="btn" data-go="sharex">${icon('down')}<b>Set up ShareX</b></button>`;
@@ -320,8 +387,9 @@ function home(every, bytes, animate) {
   const grow = !$('#mix').children.length;
   $('#mix').innerHTML = kinds.map(([t, n, b]) => `<div style="flex-grow:${Math.max(b / (bytes || 1), 0.12)}"><i></i><b>${t}</b><span>${n} ${n === 1 ? 'file' : 'files'}, ${size(b)}</span></div>`).join('');
   if (grow) $$('#mix i').forEach((el, k) => move(el, [{ transform: 'scaleX(0)' }, { transform: 'none' }], 900, GLIDE, { delay: calm() ? 0 : 160 + k * 90, fill: 'backwards' }));
-  recent.set([...every].sort(SORTS.new[1]).slice(0, 12), animate);
-  const best = every.filter((m) => m.opens).sort(SORTS.opens[1]).slice(0, 5);
+  const shown = pool();
+  recent.set([...shown].sort(SORTS.new[1]).slice(0, 12), animate);
+  const best = shown.filter((m) => m.opens).sort(SORTS.opens[1]).slice(0, 5);
   $('#top-head').hidden = !best.length;
   top.set(best, animate);
   const head = $('#recent').previousElementSibling;
@@ -408,8 +476,8 @@ bar.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   const act = b?.dataset.act;
   if (act === 'more') { const r = b.getBoundingClientRect(); return openMenu(r.left, r.top - 330, itemsForMany(picked)); }
-  if (act === 'copy') copyMany(picked);
-  if (act === 'delete') remove([...picked]);
+  if (act === 'copy') copyPicked([...picked]);
+  if (act === 'delete') removePicked([...picked]);
   if (act) grid.clearSelection();
 });
 
@@ -499,7 +567,7 @@ addEventListener('keydown', (e) => {
   if (e.key === '/' && files) { e.preventDefault(); $('#search').focus(); }
   if (e.key === 'Escape') grid.clearSelection();
   if (e.key === 'a' && (e.ctrlKey || e.metaKey) && files) { e.preventDefault(); grid.selectAll(); }
-  if (e.key === 'Delete' && picked.length) remove([...picked]);
+  if (e.key === 'Delete' && picked.length) removePicked([...picked]);
 });
 
 /* ---------- Sign in and first start ---------- */
@@ -547,10 +615,11 @@ async function start() {
   $('#app').hidden = false;
   Object.assign($('#credit'), { href: REPO, innerHTML: `${GITHUB}<span>Perch ${me.version}</span>`, title: 'Perch on GitHub' });
   panel.setInfo(base, me.version);
-  if (me.photos) showPhotos();
+  if (me.photos) { split = true; showPhotos(); }
   await load(false, await early);
   paintLayout(settings);
   go();
+  if (me.photos && page !== 'photos') photos.refresh();
   document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));
   api.listen({ progress, add, update: changed, remove: ({ ids }) => gone(ids), photos: () => photos.stale(), resync: () => { load(true).catch(() => {}); photos.stale(); } });
 }

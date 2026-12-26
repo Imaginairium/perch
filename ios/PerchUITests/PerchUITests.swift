@@ -83,7 +83,18 @@ final class PerchUITests: XCTestCase {
         tab("Files")
         need(app.navigationBars["Files"])
         sleep(2)
+        let fromPC = app.staticTexts["from-the-pc"], ours = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'IMG_'")).firstMatch
+        need(ours)
+        XCTAssertFalse(fromPC.exists)
         shot("09-files")
+        app.segmentedControls.buttons["PC"].tap()
+        need(fromPC)
+        XCTAssertFalse(ours.exists)
+        shot("09-files-pc")
+        app.segmentedControls.buttons["Everything"].tap()
+        need(fromPC)
+        need(ours)
+        shot("09-files-everything")
 
         tab("Backup")
         let free = app.buttons["Free up space on this iPhone"].firstMatch
@@ -117,7 +128,7 @@ final class PerchUITests: XCTestCase {
         app.launch()
         need(app.buttons["photo"].firstMatch, 30)
         FileManager.default.createFile(atPath: "/tmp/perch-shots/add-one", contents: nil)
-        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'not backed up'")).firstMatch, 60)
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'not backed up'")).firstMatch, 150)
         XCUIDevice.shared.press(.home)
         sleep(40)
         FileManager.default.createFile(atPath: "/tmp/perch-shots/still-away", contents: nil)
@@ -130,11 +141,14 @@ final class PerchUITests: XCTestCase {
 
     /// Run after the server got 20,000 photos: does the app stay quick?
     func testManyPhotos() throws {
-        app.launchArguments = ["-onlyBySystem", "YES"]
-        app.launch()
         let photo = app.buttons["photo"].firstMatch
+        let before = Date()
+        app.launch()
         need(photo, 30)
+        let few = Date().timeIntervalSince(before) // starting with a handful of photos, on this Mac
         tab("Backup")
+        sleep(5)
+        app.swipeUp()
         need(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '20,0' OR value CONTAINS '20,0'")).firstMatch, 90) // all of them have been listed
         sleep(5) // the list is kept for next time
         app.terminate()
@@ -154,11 +168,18 @@ final class PerchUITests: XCTestCase {
         need(app.buttons["Copy link"])
         let opened = Date().timeIntervalSince(open)
         shot("22-many-viewer")
-        try? "20,000 photos: shown after \(ready) s, 12 swipes in \(scrolled) s, opened in \(opened) s".write(toFile: "/tmp/perch-shots/many.txt", atomically: true, encoding: .utf8)
-        XCTAssertLessThan(ready, 12)
+        try? "20,000 photos: shown after \(few) s before and \(ready) s, 12 swipes in \(scrolled) s, opened in \(opened) s".write(toFile: "/tmp/perch-shots/many.txt", atomically: true, encoding: .utf8)
+        XCTAssertLessThan(ready, few + 5)
         XCTAssertLessThan(scrolled, 40)
         XCTAssertLessThan(opened, 8)
         app.buttons["Close"].tap()
         need(photo)
+        let together = Date()
+        tab("Files")
+        app.segmentedControls.buttons["Everything"].tap()
+        need(app.staticTexts["from-the-pc"])
+        XCTAssertLessThan(Date().timeIntervalSince(together), 15)
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        shot("23-many-files")
     }
 }

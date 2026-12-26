@@ -80,6 +80,8 @@ The app and the server update separately. If one gets too old for the other, the
 
 What to know:
 
+- Uploads from your iPhone and your PC stay apart. **PC**, **iPhone** and **Everything** switch between them on the site and
+  under Files in the app. If one is in the wrong place, move it from its menu.
 - Photos go into a private library, apart from Files. It has a **Photos** page on the site, and nothing in it has a
   public link. **Copy link** makes a copy in Files without the location, and that copy gets the link.
 - Originals are kept exactly: Live Photos with their clip, edited photos with the version before the edit, and raw files.

@@ -44,6 +44,7 @@ svg{width:20px;height:20px;display:block;flex:none}
 #links b{font-weight:inherit}
 #links a:hover,#links a[aria-current]{color:var(--ink)}
 #links a[aria-current] svg{color:var(--accent)}
+.devices{border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--fill)}
 .pill{position:absolute;left:0;top:0;z-index:-1;border-radius:12px;background:var(--fill);transition:transform .5s var(--glide),width .5s var(--glide),height .3s}
 #nav>.btn{margin-top:8px}
 #used{margin-top:auto;padding:0 13px;color:var(--soft);font-size:14px}

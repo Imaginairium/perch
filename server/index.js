@@ -126,6 +126,8 @@ app.get('/api/hello', (req, reply) => {
 });
 
 /* ---------- Uploads ---------- */
+/* Phone or computer? The app has its own key. A browser says what it runs on; ShareX is always a computer. */
+const fromPhone = (req) => Boolean(auth.deviceOf(req)) || /iPhone|iPod|Android.+Mobile/.test(req.headers['user-agent'] || '');
 const arrived = new Map(); // upload id from the browser -> file id, for the last few hundred
 app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
   // A browser that lost the connection sends the same file again. If the first try did arrive, use that one.
@@ -143,7 +145,7 @@ app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
     try {
       await pipeline(part.file, createWriteStream(tmp));
       if (part.file.truncated) return reply.code(413).send({ error: `That file is over the ${settings().maxMb} MB limit` });
-      item = await media.addMedia(tmp, part.filename);
+      item = await media.addMedia(tmp, part.filename, fromPhone(req) ? 'phone' : 'pc');
     } finally {
       await rm(tmp, { force: true });
     }

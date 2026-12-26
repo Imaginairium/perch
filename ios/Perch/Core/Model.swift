@@ -46,6 +46,8 @@ struct FileItem: Codable, Identifiable, Hashable, Sendable {
     var created: Double
     var locked: Bool
     var embed: Bool?
+    /// "phone" or "pc". Servers before 0.9 don't say.
+    var source: String?
     var date: Date { Date(timeIntervalSince1970: created / 1000) }
 }
 

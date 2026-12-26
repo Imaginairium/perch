@@ -93,11 +93,11 @@ export function newId(style, filename) {
   }
 }
 
-const insert = db.prepare(`INSERT INTO media (id, ext, kind, mime, name, size, w, h, duration, color, created, delete_key)
-  VALUES (:id, :ext, :kind, :mime, :name, :size, :w, :h, :duration, :color, :created, :delete_key)`);
+const insert = db.prepare(`INSERT INTO media (id, ext, kind, mime, name, size, w, h, duration, color, created, delete_key, source)
+  VALUES (:id, :ext, :kind, :mime, :name, :size, :w, :h, :duration, :color, :created, :delete_key, :source)`);
 
-/* Takes a finished temporary file and turns it into a gallery item. */
-export async function addMedia(tmp, filename) {
+/* Takes a finished temporary file and turns it into a gallery item. The source is where it came from: 'phone' or 'pc'. */
+export async function addMedia(tmp, filename, source = 'pc') {
   const bad = (msg) => Object.assign(new Error(msg), { statusCode: 415 });
   const type = await sniff(tmp);
   if (!type) throw bad('Only images (PNG, JPG, WebP, AVIF), GIFs and videos (MP4, WebM, MOV, MKV) can be uploaded');
@@ -112,7 +112,7 @@ export async function addMedia(tmp, filename) {
     await rm(thumbPath(id), { force: true });
     throw bad("This file looks damaged, so it wasn't saved");
   }
-  const item = { id, ext, kind, mime, name, size: (await stat(tmp)).size, created: Date.now(), delete_key: newKey(), ...info };
+  const item = { id, ext, kind, mime, name, size: (await stat(tmp)).size, created: Date.now(), delete_key: newKey(), source, ...info };
   await rename(tmp, filePath(item));
   insert.run(item);
   return get(id);
@@ -132,8 +132,9 @@ export const setDeleted = (id, on) =>
   db.prepare('UPDATE media SET deleted = ? WHERE id = ?').run(on ? Date.now() : null, id);
 export const setLock = (id, lock) => db.prepare('UPDATE media SET lock = ? WHERE id = ?').run(lock, id);
 export const countOpen = (id) => db.prepare('UPDATE media SET opens = opens + 1 WHERE id = ?').run(id);
-export function edit(id, { name, fav, embed }) {
+export function edit(id, { name, fav, embed, source }) {
   if (typeof name === 'string' && name.trim()) db.prepare('UPDATE media SET name = ? WHERE id = ?').run(name.trim().slice(0, 200), id);
+  if (source === 'phone' || source === 'pc') db.prepare('UPDATE media SET source = ? WHERE id = ?').run(source, id);
   if (typeof fav === 'boolean') db.prepare('UPDATE media SET fav = ? WHERE id = ?').run(Number(fav), id);
   if (embed === null || typeof embed === 'boolean') db.prepare('UPDATE media SET embed = ? WHERE id = ?').run(embed === null ? null : Number(embed), id);
 }

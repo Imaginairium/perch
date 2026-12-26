@@ -64,6 +64,9 @@ const UPGRADES = [
   CREATE TABLE photo_assets (asset TEXT PRIMARY KEY, photo TEXT NOT NULL, modified INTEGER NOT NULL);
   CREATE INDEX photo_assets_photo ON photo_assets (photo);
   CREATE TABLE devices (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL)`,
+  // 0.9: where each file came from, 'phone' or 'pc'. Until now only the app's shared photos are known to be from a phone.
+  `ALTER TABLE media ADD COLUMN source TEXT NOT NULL DEFAULT 'pc';
+  UPDATE media SET source = 'phone' WHERE id IN (SELECT shared FROM photos WHERE shared IS NOT NULL)`,
 ];
 const { user_version: level } = db.prepare('PRAGMA user_version').get();
 if (level < UPGRADES.length) {

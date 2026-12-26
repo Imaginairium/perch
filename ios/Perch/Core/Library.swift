@@ -67,6 +67,10 @@ enum Filter: String, CaseIterable, Identifiable {
     @ObservationIgnored private var observing = false
     @ObservationIgnored private var reading: Task<Void, Never>?
     private(set) var trash: [RemotePhoto] = []
+    /// Everything the server has from the phone's camera roll, newest first. Files shows these next to the uploads.
+    @ObservationIgnored private(set) var inPerch: [Item] = []
+    /// Goes up when inPerch changes, so views needn't compare thousands of photos.
+    private(set) var inPerchVersion = 0
     private(set) var remoteCount = 0
     private(set) var remoteBytes: Int64 = 0
 
@@ -189,15 +193,18 @@ enum Filter: String, CaseIterable, Identifiable {
             if Task.isCancelled { return }
             missed = false // whatever changes from here on needs another round
             let (a, r, k, f, old) = (assets, remote, known, filter, months)
+            let before = inPerch
             let next = await Task.detached(priority: .userInitiated) {
                 let alive = r.values.filter(\.isLive)
                 let built = Self.build(a, r, k, f)
-                return (months: built == old ? nil : built, count: alive.count, bytes: alive.reduce(Int64(0)) { $0 + $1.allBytes },
+                let there = alive.map { Item(id: $0.id, remote: $0) }.sorted { $0.date > $1.date }
+                return (months: built == old ? nil : built, there: there == before ? nil : there, count: alive.count, bytes: alive.reduce(Int64(0)) { $0 + $1.allBytes },
                         trash: r.values.filter { $0.deleted != nil && !$0.purged }.sorted { $0.deleted! > $1.deleted! })
             }.value
             if mine != round { return } // a newer one took over
             building = nil
             remoteCount = next.count
+            if let t = next.there { inPerch = t; inPerchVersion += 1 }
             remoteBytes = next.bytes
             if trash != next.trash { trash = next.trash }
             if let m = next.months {

@@ -187,6 +187,19 @@ test('sharing makes a link without the location, once', async () => {
   assert.ok(!execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', out]).toString().includes('51.5'));
 });
 
+test('uploads from the phone and the PC can be told apart', async () => {
+  const form = () => { const f = new FormData(); f.append('file', new Blob([Buffer.from(small)]), 'shot.png'); return f; };
+  const small = await picture('#123456').png().toBuffer();
+  const upload = async (headers) => (await (await fetch(`${site}/api/upload`, { method: 'POST', headers, body: form() })).json()).item;
+  const app = await upload({ authorization: `Bearer ${token}` });
+  assert.equal(app.source, 'phone');
+  const login = await fetch(`${site}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"correct horse"}' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await upload({ cookie, 'x-perch': '1', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })).source, 'pc');
+  assert.equal((await upload({ cookie, 'x-perch': '1', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)' })).source, 'phone');
+  assert.equal((await call('PATCH', `/api/items/${app.id}`, { source: 'pc' })).source, 'pc');
+  assert.equal((await call('PATCH', `/api/items/${app.id}`, { source: 'toaster' })).source, 'pc');
+});
 test('changing the password signs phones out', async () => {
   await call('POST', '/api/password', { current: 'correct horse', next: 'battery staple' });
   assert.equal((await call('GET', '/api/photos')).status, 401);
