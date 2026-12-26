@@ -84,8 +84,8 @@ enum Filter: String, CaseIterable, Identifiable {
         case .favorites: i.isFavorite
         case .videos: i.isVideo
         case .live: i.isLivePhoto
-        case .screenshots: i.asset.map { $0.mediaSubtypes.contains(.photoScreenshot) } ?? (i.remote.map { $0.ext == "png" && $0.name.hasPrefix("IMG_") } ?? false)
-        case .panoramas: i.asset.map { $0.mediaSubtypes.contains(.photoPanorama) } ?? (i.remote.map { $0.kind == "image" && $0.h > 0 && Double($0.w) / Double($0.h) > 2.5 } ?? false)
+        case .screenshots: i.asset.map { $0.mediaSubtypes.contains(.photoScreenshot) } ?? i.remote?.isScreenshot ?? false
+        case .panoramas: i.asset.map { $0.mediaSubtypes.contains(.photoPanorama) } ?? i.remote?.isWide ?? false
         case .gifs: i.remote?.kind == "gif" || i.asset?.playbackStyle == .imageAnimated
         case .waiting: i.asset != nil && !i.isBackedUp
         case .cloud: i.asset == nil
@@ -302,7 +302,12 @@ struct Memory: Identifiable { var id: Int; var items: [Item] }
             list.append(Item(id: asset.localIdentifier, asset: asset, remote: live, outdated: live != nil && k!.modified != asset.changedAt))
         }
         for p in remote.values where p.isLive && !here.contains(p.id) { list.append(Item(id: p.id, remote: p)) }
-        return list.map { ($0, $0.date) }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }.map(\.0)
+        var dated: [(item: Item, date: Date)] = list.map { ($0, $0.date) } // reading a date is slow, so only once each
+        dated.sort { a, b in
+            if a.date == b.date { return a.item.id < b.item.id }
+            return a.date > b.date
+        }
+        return dated.map(\.item)
     }
     private struct Sorted { var all: [Item]; var months: [Month] = []; var shelves: [Filter: Shelf] = [:]; var memories: [Memory] = []; var phone = 0; var safe = 0; var videos = 0; var safeVideos = 0 }
     /// Everything the pages show, worked out in one pass.
