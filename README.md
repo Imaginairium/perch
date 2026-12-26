@@ -71,10 +71,14 @@ For Discord, Perch needs a public `https://` address. The [install guide](docs/i
 
 ## iPhone app
 
-<img src="ios/screens/backup.jpg" width="230" align="right" alt="The app's Backup page, saying that everything is backed up">
+<p align="center">
+<img src="ios/screens/photos.jpg" width="30%" alt="The app's Photos page, with pictures grouped by day">
+<img src="ios/screens/viewer.jpg" width="30%" alt="A photo opened full screen, with a Copy link button">
+<img src="ios/screens/backup.jpg" width="30%" alt="The app's Backup page, with a progress ring that says 100% backed up">
+</p>
 
 The app backs up your camera roll to your own Perch and lets you browse, share and save from there. Live Photos, edits and
-raw files are kept exactly as they are. It needs iOS 17 or later.
+raw files are kept exactly as they are, and Collections sort themselves. It needs iOS 17 or later.
 
 Add this source in FlareStore, SideStore or AltStore to install it and get its updates:
 
@@ -84,8 +88,6 @@ https://raw.githubusercontent.com/Imaginairium/perch/app-source/apps.json
 
 You can also take `Perch.ipa` from [Releases](https://github.com/Imaginairium/perch/releases) and sign it yourself.
 The [iPhone guide](docs/iphone.md) covers signing, the first backup and what the app never does.
-
-<br clear="right">
 
 ## Guides
 
