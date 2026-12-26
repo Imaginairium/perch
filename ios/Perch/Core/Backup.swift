@@ -47,8 +47,10 @@ import SwiftUI
 
     // MARK: On and off
     private var allowed: Bool { on && Session.shared.account != nil && Library.shared.canRead }
+    /// Only for ios/test.sh, to see that photos also arrive when nothing but iOS sends them.
+    private let onlyBySystem = UserDefaults.standard.bool(forKey: "onlyBySystem")
     func start() {
-        guard allowed, UIApplication.shared.applicationState != .background || inTask else { return }
+        guard allowed, !onlyBySystem, UIApplication.shared.applicationState != .background || inTask else { return }
         guard loop == nil else { again = true; return }
         loop = Task {
             handing?.cancel()

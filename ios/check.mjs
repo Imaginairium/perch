@@ -4,18 +4,19 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const [work] = process.argv.slice(2);
+const [work, away] = process.argv.slice(2); // away: while the app is in the background, only the new photo is of interest
 const db = new DatabaseSync(path.join(work, 'data/perch.db'), { readOnly: true });
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const photos = db.prepare('SELECT * FROM photos').all();
 const parts = db.prepare('SELECT * FROM photo_parts').all();
 const have = new Set([...photos, ...parts].map((x) => x.hash));
 let bad = 0;
-for (const [dir, name] of ['media', 'later'].flatMap((d) => readdirSync(path.join(work, d)).map((n) => [d, n]))) {
+for (const [dir, name] of (away ? ['later'] : ['media', 'later']).flatMap((d) => readdirSync(path.join(work, d)).map((n) => [d, n]))) {
   const ok = have.has(sha(path.join(work, dir, name)));
   if (!ok) bad++;
   console.log(ok ? 'arrived' : 'MISSING', name);
 }
+if (away) process.exit(0);
 for (const p of photos) {
   const f = path.join(work, 'data/photos', `${p.id}.${p.ext}`);
   if (sha(f) !== p.hash) { bad++; console.log('DAMAGED', p.name); }

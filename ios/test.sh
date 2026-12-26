@@ -44,12 +44,16 @@ add() { # a simulator that has just started sometimes isn't ready for this yet, 
 }
 add "$work/media/scene1.jpg"
 for f in "$work"/media/*; do [ "$(basename "$f")" = scene1.jpg ] || add "$f"; done
-(while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; add "$work/later/late.jpg") &
+(set +e; while [ ! -e "$shots/add-one" ]; do sleep 0.3; done; add "$work/later/late.jpg"
+  while [ ! -e "$shots/still-away" ]; do sleep 0.3; done
+  node ios/check.mjs "$work" away >"$work/away.log" 2>&1) &
 adder=$!
 code=0
 xcodebuild test-without-building -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1 || code=$?
 kill $adder 2>/dev/null || true
 grep -E "error:|warning: .*swift|Test Case|\*\* " "$work/xcode.log" | sort -u | head -60 || true
 xcrun simctl spawn "$phone" log show --last 6m --style compact --predicate 'process == "Perch" AND messageType == fault' 2>/dev/null | tail -15 || true
-[ $code = 0 ] || exit $code
-node ios/check.mjs "$work"
+cat "$work/away.log" || code=1
+grep -q "arrived late.jpg" "$work/away.log" || code=1
+node ios/check.mjs "$work" || code=1
+exit $code

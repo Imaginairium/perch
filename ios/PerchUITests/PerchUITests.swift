@@ -74,11 +74,10 @@ final class PerchUITests: XCTestCase {
         need(app.staticTexts["Link copied"], 40)
         shot("07-link")
         app.buttons["Info"].tap()
+        app.swipeUp()
         need(app.staticTexts["Shared with a link"])
         shot("08-info")
-        app.swipeDown(velocity: .fast)
-        sleep(1)
-        if app.staticTexts["Shared with a link"].exists { app.swipeDown(velocity: .fast); sleep(1) }
+        for _ in 0..<4 where app.navigationBars["Info"].exists { app.swipeDown(velocity: .fast); sleep(1) }
         app.buttons["Close"].tap()
 
         tab("Files")
@@ -112,14 +111,20 @@ final class PerchUITests: XCTestCase {
         shot("13-from-the-server")
         app.buttons["Close"].tap()
 
-        // Leaving the app with a new photo waiting: ios/test.sh adds one now, and iOS should get to send it.
+        // Now only iOS may send: the app gets a new photo, is left, and the photo should arrive while it is away.
+        app.terminate()
+        app.launchArguments = ["-onlyBySystem", "YES"]
+        app.launch()
+        need(app.buttons["photo"].firstMatch, 30)
         FileManager.default.createFile(atPath: "/tmp/perch-shots/add-one", contents: nil)
-        sleep(1)
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'not backed up'")).firstMatch, 60)
         XCUIDevice.shared.press(.home)
-        sleep(25)
+        sleep(40)
+        FileManager.default.createFile(atPath: "/tmp/perch-shots/still-away", contents: nil)
+        sleep(5)
         app.activate()
-        tab("Backup")
-        need(app.staticTexts["Everything is backed up"], 60)
+        need(app.buttons["photo"].firstMatch)
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 30)
         shot("14-end")
     }
 }
