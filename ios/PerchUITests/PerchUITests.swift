@@ -93,8 +93,13 @@ final class PerchUITests: XCTestCase {
         app.buttons["Months"].tap()
         sleep(1)
         shot("15-months")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'August 2018'")).firstMatch.tap() // the simulator's own waterfall
-        let old = app.buttons.matching(NSPredicate(format: "label CONTAINS 'August' AND label CONTAINS '2018' AND identifier == 'photo'")).firstMatch
+        let august = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'August 2012'")).firstMatch // the simulator's own waterfall
+        if august.waitForExistence(timeout: 20) { august.tap() } else {
+            XCTFail("No month covers, only: \(app.descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }.prefix(60))")
+            app.buttons["All"].tap()
+            app.swipeUp()
+        }
+        let old = app.buttons.matching(NSPredicate(format: "label CONTAINS 'August' AND label CONTAINS '2012' AND identifier == 'photo'")).firstMatch
         need(old)
         sleep(1)
         shot("15-month-opened")
