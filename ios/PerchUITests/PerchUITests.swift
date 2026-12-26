@@ -42,10 +42,13 @@ final class PerchUITests: XCTestCase {
         app.secureTextFields["password"].press(forDuration: 1.2)
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
         app.secureTextFields["password"].typeText("just for testing\n")
-        answer("Not Now", seconds: 4)
-        need(app.buttons["Allow access to photos"])
-        app.buttons["Allow access to photos"].tap()
-        answer("Allow Full Access", seconds: 60)
+        // iOS may ask to save the password before, during or after this, and on a busy Mac either question can take a while.
+        let end = Date().addingTimeInterval(150)
+        while !app.buttons["photo"].firstMatch.exists, Date() < end {
+            answer("Not Now", "Allow Full Access", seconds: 2)
+            let ask = app.buttons["Allow access to photos"]
+            if ask.exists, ask.isHittable { ask.tap() }
+        }
         need(app.buttons["photo"].firstMatch, 30)
         answer("Not Now", seconds: 5)
         shot("02-photos-before")
