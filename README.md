@@ -1,128 +1,116 @@
+<div align="center">
+
+<img src="web/icon.svg" width="96" height="96" alt="">
+
 # Perch
 
-Your own home for images, GIFs and videos, with ShareX uploads and Discord previews.
-"Perch" is a working name. You can change what the site calls itself in Settings.
+**Your own home for images, GIFs and videos.**<br>
+Upload with ShareX, share links that look right in Discord, and back up your iPhone, all on your own server.
 
-## Install with Dockge
+[![Docker image](https://github.com/Imaginairium/perch/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/Imaginairium/perch/actions/workflows/image.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-ff5c6c)](LICENSE)
+[![iPhone app](https://github.com/Imaginairium/perch/actions/workflows/ios.yml/badge.svg?branch=main)](https://github.com/Imaginairium/perch/actions/workflows/ios.yml)
 
-1. In Dockge, press **+ Compose**, name it `perch`, and paste in [`compose.yaml`](compose.yaml).
-2. Press **Deploy**.
-3. Open `http://<that machine's address>:3400` and choose a password. Do this before you
-   make the site reachable from the internet, because the first visitor picks the password.
-4. Go to **Settings → ShareX → Download ShareX file** and double-click the file on your PC.
+[Install](#install) · [iPhone app](#iphone-app) · [Guides](#guides) · [What's new](CHANGELOG.md)
 
-It runs beside Zipline without touching it, so you can try both.
+<img src="docs/images/home.webp" alt="Perch's Home page, with counts of files and opens above a gallery of recent uploads">
 
-## Discord previews
+</div>
 
-Discord's servers fetch your links, so they need an address that works from the internet.
-Put that address in **Settings → Links → Public address**, then download the ShareX file again.
-Video previews also need the address to start with `https://`.
-If you use a Cloudflare Tunnel, check its upload size limit. It can be lower than the one in Settings.
+## What it does
 
-**Settings → Discord** switches between a full embed and just the picture. Right-click a file
-to change only that one. **Which files get it** can limit the embed to videos, so images and GIFs show
-as just the picture. Discord remembers a link for about 30 minutes, so test with a new upload.
+- **ShareX uploads.** Download one setup file and double-click it. New uploads slide into the open gallery by themselves.
+- **Discord previews that play.** Choose the title, text and color of the embed, or show just the picture. Perch makes a
+  smaller copy of a video when Discord needs one, and keeps your original.
+- **iPhone backup.** The app sends your camera roll to a private library on your server, in original quality.
+- **A page worth sharing.** People who open your link can watch in full quality, copy the link, or download in the format they want.
+- **Locked files.** Put a password on any file. Discord then shows only "Locked file".
+- **Short links.** Send people to any address from a short one on your own domain, from the site or from ShareX.
+- **Yours to change.** 17 ready-made themes or your own colors, plus fonts, layout, link styles and custom CSS.
+- **Careful with your files.** Deleted files wait in a trash, dropped uploads try again, and uploads stop before the disk is full.
 
-Before anyone can watch, Discord downloads the video from your home, so smaller videos appear sooner. It
-also gives up on slow or very big files, and only plays some kinds of video. So when a file needs it, Perch
-makes a smaller copy just for Discord. **Quality in Discord** sets how good that copy is:
+Perch is made for one person: there is one password and one library.
 
-| | Biggest picture | Aims for |
-|---|---|---|
-| Automatic | 1080p | about 4 seconds of download, at the speed Discord got from you lately (6 to 25 MB) |
-| Fast | 720p, 30 frames per second | 8 MB |
-| Balanced | 1080p | 25 MB |
-| Best | 1440p | 45 MB |
+<table>
+<tr>
+<td width="50%"><img src="docs/images/menu.webp" alt="The right-click menu on a video, with copy link, download, rename, lock and delete"><br><sub>Right-click any file for everything you can do with it</sub></td>
+<td width="50%"><img src="docs/images/discord.webp" alt="The Discord settings beside a live preview of the embed"><br><sub>Design the Discord embed with a live preview</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/share.webp" alt="The page people see when they open a link, with buttons to copy the link and download"><br><sub>What people see when they open your link</sub></td>
+<td><img src="docs/images/look.webp" alt="The Look settings, with a grid of themes and accent colors"><br><sub>Themes, colors, fonts and more</sub></td>
+</tr>
+</table>
 
-Videos under that size that Discord can play are sent unchanged. Long videos may go over it, but stay under
-45 MB, and over about 14 minutes Discord may show only a picture. **Settings → Storage** shows how fast
-Discord could download from you.
+## Install
 
-When a video takes a while to convert, Perch first makes a rough version, so a link you send right after the
-upload already plays. ShareX gets the link when that version is ready, or after 9 seconds at most.
+You need a computer that stays on and runs Docker. In Dockge, press **+ Compose**, name it `perch`, paste this in and press **Deploy**:
 
-Your site always has full quality: people get your original there, or a full-size copy if browsers can't
-play it. If a smaller copy exists, a button on the page switches to it for slow connections, and
-**Settings → Links → Videos play** picks which one starts. Downloads are always your original.
+```yaml
+services:
+  perch:
+    image: ghcr.io/imaginairium/perch:latest
+    container_name: perch
+    restart: unless-stopped
+    ports:
+      - "3400:3400"
+    volumes:
+      - ./data:/data
+```
 
-The copies are in `data/converted` and are made again if you delete them. Give a long clip a minute or
-two after uploading before you share it: a small spinner on it in Files means it isn't ready yet.
+Without Dockge, save it as `compose.yaml` and run `docker compose up -d`.
 
-Discord hides the address above a lone picture, but never above a video, and a site can't change that.
-**Copied video links** works around it by copying `[name](address)`, which Discord shows as just the
-name, or as a blank line. Paste those only in Discord. This also applies to links ShareX copies.
+1. Open `http://<your server's address>:3400` and choose a password. Do this **before** the site can be reached from the
+   internet, because the first visitor picks the password.
+2. Go to **Settings → ShareX → Download ShareX file** and double-click the file on your PC.
+3. Take a screenshot.
 
-## Short links
+To update, press **Update** in Dockge, or run `docker compose pull && docker compose up -d`. Your files and settings stay in the `data` folder.
 
-**Links** in the menu makes an address such as `https://i.example.com/my-link` that sends people
-somewhere else. You can change where it leads later. **Settings → ShareX** has a second file that adds
-your site to ShareX as a URL shortener.
+For Discord, Perch needs a public `https://` address. The [install guide](docs/install.md) explains that part.
 
 ## iPhone app
 
-The app backs up your camera roll to your own server, like iCloud Photos does to Apple's. It needs iOS 17 or later
-and Perch 0.8 or later. To install it and get its updates, add this source in FlareStore, SideStore or AltStore:
+<img src="ios/screens/backup.jpg" width="230" align="right" alt="The app's Backup page, saying that everything is backed up">
+
+The app backs up your camera roll to your own Perch and lets you browse, share and save from there. Live Photos, edits and
+raw files are kept exactly as they are. It needs iOS 17 or later.
+
+Add this source in FlareStore, SideStore or AltStore to install it and get its updates:
 
 ```
 https://raw.githubusercontent.com/Imaginairium/perch/app-source/apps.json
 ```
 
-In FlareStore, turn on automatic updates in its settings. Always sign with the same certificate and keep the bundle ID
-`app.perch.ios`, or iOS treats an update as a different app. You can also download `Perch.ipa` from
-[Releases](https://github.com/Imaginairium/perch/releases) and sign it yourself.
+You can also take `Perch.ipa` from [Releases](https://github.com/Imaginairium/perch/releases) and sign it yourself.
+The [iPhone guide](docs/iphone.md) covers signing, the first backup and what the app never does.
 
-The app and the server update separately. If one gets too old for the other, the app's Backup page says which to update.
+<br clear="right">
 
-1. Sign in with your site's address and password.
-2. Turn on **Back up this iPhone** on the Backup page. The first time, leave the app open on Wi-Fi with the charger in.
-3. Optional, but much faster: under **At home**, enter your server's address in the house, such as `192.168.1.5:3400`.
+## Guides
 
-What to know:
+| | |
+|---|---|
+| [Install and update](docs/install.md) | Public address, options, going back a version, a forgotten password |
+| [Using Perch](docs/using.md) | Locks, short links, trash, settings and shortcuts |
+| [Discord previews](docs/discord.md) | Embeds, video quality and speed, and what to try when a preview is missing |
+| [iPhone app](docs/iphone.md) | Installing, backing up and freeing space |
+| [Backups](docs/backups.md) | What to copy, and how to put it back |
+| [Uploading from other tools](docs/api.md) | The upload and short link addresses, with `curl` examples |
 
-- Uploads from your iPhone and your PC stay apart. **PC**, **iPhone** and **Everything** switch between them on the site and
-  under Files in the app. If one is in the wrong place, move it from its menu.
-- Photos go into a private library, apart from Files. It has a **Photos** page on the site, and nothing in it has a
-  public link. **Copy link** makes a copy in Files without the location, and that copy gets the link.
-- Originals are kept exactly: Live Photos with their clip, edited photos with the version before the edit, and raw files.
-- Each file is checked after it arrives. Big videos go in pieces and carry on after a lost connection.
-- Deleting a photo in Apple's Photos app never deletes it from Perch. After you delete one from Perch only, it isn't sent again.
-- iOS decides when an app may work in the background. If backups fall behind, open the app for a moment.
-- After **Free up space**, your server holds the only copy, so back up the whole `data` folder.
-- Changing your password signs phones out. **Settings → Account** lists them, and can sign out one that got lost.
+## Help and ideas
 
-## Locking a file
+[Open an issue](https://github.com/Imaginairium/perch/issues/new/choose) for a problem or an idea.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is laid out and how to run it. Report security problems
+[privately](SECURITY.md), please.
 
-Right-click a file and choose **Lock with a password**. The page, the file, its preview and its
-downloads all need the password, and Discord shows only "Locked file". Copies that Discord or a
-visitor already saved can't be taken back, so lock a file before you share it.
+## Credits
 
-## Good to know
+Made by [Imaginairium](https://github.com/Imaginairium) with Claude. Inspired by
+[Zipline](https://github.com/diced/zipline) and [Fireshare](https://github.com/ShaneIsrael/fireshare).
 
-- Everything is in the `data` folder. Copy that folder to back up or move the site.
-- To update, press **Update** in Dockge. Your `data` folder stays as it is. When an update changes the
-  database, it first saves a copy as `data/perch-before-upgrade-….db`.
-- Settings are kept only when you press **Save**. Until then you see a preview. The view buttons and sorting on
-  the Files page, and “Use as background”, save right away.
-- Once a day the list of files, links and settings is copied to `data/backups`, for the last 7 days. The
-  uploads themselves are not copied there, so still back up the whole `data` folder now and then.
-- To put a backup of the list back: stop the stack, delete `perch.db-wal` and `perch.db-shm` in `data` if they are
-  there, copy the backup over `data/perch.db`, and start it again.
-- Uploads are refused when less than about 300 MB is free, because a full disk can damage the database.
-- To stay on one version, or go back, change `latest` in the compose file to a version such as `0.7.0`.
-- To build it yourself instead of downloading it, use `compose.build.yaml`.
-- Files are stored and served exactly as you sent them, including any location info in phone photos.
-- Deleted files stop working at once and wait in the trash (**Settings → Storage**) for 7 days, or as long as you choose.
-- If custom CSS breaks the page, open the site with `?safe` at the end of the address.
-- Forgot the password? Run
-  `docker compose exec -u 1000 perch node server/set-password.js "a new password"`.
-- Shortcuts: `/` search, `Ctrl+A` select all, arrow keys to browse, `F` favorite, `C` copy link, `Del` delete.
+Built with [Node.js](https://nodejs.org), [Fastify](https://fastify.dev), [SQLite](https://sqlite.org),
+[FFmpeg](https://ffmpeg.org), [sharp](https://sharp.pixelplumbing.com), [libheif](https://github.com/strukturag/libheif)
+and the [Onest](https://fontsource.org/fonts/onest) font.
 
-## Changing it
-
-The page is plain HTML, CSS and JavaScript in `web/`, with no build step.
-`themes.js` lists the themes, `app.css` holds the styling, and `ui.js` holds the animation springs.
-Run `npm install`, then `npm run dev` (needs Node 24, ffmpeg and libheif's `heif-convert`) or `npm test`.
-The iPhone app is in `ios/`, written in SwiftUI. `ios/test.sh` tries it in a simulator against a real server.
-For a new version, raise `MARKETING_VERSION` in `ios/project.yml` and describe it in `ios/CHANGELOG.md`. A push to main then
-publishes the IPA and updates the source.
+Perch is free to use, change and share under the [MIT license](LICENSE).
