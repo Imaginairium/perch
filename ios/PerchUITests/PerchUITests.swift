@@ -93,7 +93,16 @@ final class PerchUITests: XCTestCase {
         app.buttons["Months"].tap()
         sleep(1)
         shot("15-months")
-        app.buttons["All"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'August 2018'")).firstMatch.tap() // the simulator's own waterfall
+        let old = app.buttons.matching(NSPredicate(format: "label CONTAINS 'August' AND label CONTAINS '2018' AND identifier == 'photo'")).firstMatch
+        need(old)
+        sleep(1)
+        shot("15-month-opened")
+        old.tap()
+        need(app.buttons["Copy link"])
+        sleep(3)
+        shot("15-viewer")
+        app.buttons["Close"].tap()
         tab("Collections")
         let videos = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Videos'")).firstMatch
         need(videos)
@@ -191,6 +200,9 @@ final class PerchUITests: XCTestCase {
         app.launch()
         need(photo, 30)
         let few = Date().timeIntervalSince(before) // starting with a handful of photos, on this Mac
+        let calm = Date()
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        let swipe = Date().timeIntervalSince(calm) / 4 // most of this is the test waiting, and some Macs are twice as slow
         tab("Backup")
         sleep(5)
         need(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '20,0' OR value CONTAINS '20,0'")).firstMatch, 90) // all of them have been listed
@@ -213,9 +225,9 @@ final class PerchUITests: XCTestCase {
         need(app.buttons["Copy link"])
         let opened = Date().timeIntervalSince(open)
         shot("22-many-viewer")
-        try? "20,000 photos: shown after \(few) s before and \(ready) s, 12 swipes in \(scrolled) s, opened in \(opened) s".write(toFile: "/tmp/perch-shots/many.txt", atomically: true, encoding: .utf8)
+        try? "20,000 photos: shown after \(few) s before and \(ready) s, 12 swipes in \(scrolled) s against \(swipe) s each before, opened in \(opened) s".write(toFile: "/tmp/perch-shots/many.txt", atomically: true, encoding: .utf8)
         XCTAssertLessThan(ready, few + 5)
-        XCTAssertLessThan(scrolled, 40)
+        XCTAssertLessThan(scrolled, 12 * swipe * 1.5 + 5)
         XCTAssertLessThan(opened, 8)
         app.buttons["Close"].tap()
         need(photo)

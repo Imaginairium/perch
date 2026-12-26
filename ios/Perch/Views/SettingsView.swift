@@ -70,7 +70,7 @@ struct AboutView: View {
                         VStack(alignment: .leading, spacing: 1) { Text("Imaginairium/perch").font(.headline); Text("Made in the open on GitHub").font(.subheadline).foregroundStyle(.secondary) }
                     }
                     HStack(spacing: 10) {
-                        Link(destination: URL(string: Self.project)!) { Label("View project", systemImage: "star").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                        Link(destination: URL(string: Self.project)!) { Label("View project", systemImage: "star").foregroundStyle(.white).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
                         Link(destination: URL(string: Self.project + "/issues")!) { Label("Report a bug", systemImage: "ladybug").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
                     }
                     .font(.subheadline.weight(.semibold)).buttonBorderShape(.capsule).controlSize(.large).lineLimit(1).minimumScaleFactor(0.8)

@@ -103,7 +103,8 @@ struct ViewerView: View {
         ToolbarItemGroup(placement: .bottomBar) {
             Button("Share", systemImage: "square.and.arrow.up") { share(m) }
             Spacer()
-            Button { link(m) } label: { Label("Copy link", systemImage: "link").labelStyle(.titleAndIcon).font(.subheadline.bold()) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            Button { link(m) } label: { HStack(spacing: 6) { Image(systemName: "link"); Text("Copy link") }.font(.subheadline.bold()).foregroundStyle(.white).padding(.horizontal, 6) } // a Label would lose its words here
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).accessibilityLabel("Copy link")
             Spacer()
             Button(m.isFavorite ? "Remove from favorites" : "Favorite", systemImage: m.isFavorite ? "heart.fill" : "heart") {
                 Task {
