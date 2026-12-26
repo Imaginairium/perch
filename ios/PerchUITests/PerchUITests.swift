@@ -10,6 +10,13 @@ final class PerchUITests: XCTestCase {
     private func need(_ e: XCUIElement, _ seconds: TimeInterval = 15, _ line: UInt = #line) {
         if !e.waitForExistence(timeout: seconds) { shot("problem-line-\(line)"); XCTFail("Missing: \(e)", line: line) }
     }
+    /// When a question from iOS is in the way of a tap, XCTest would answer it by itself, and with "Don't Allow".
+    override func setUp() {
+        addUIInterruptionMonitor(withDescription: "Questions from iOS") { alert in
+            for l in ["Allow Full Access", "Not Now", "Allow"] { let b = alert.buttons[l].firstMatch; if b.exists { b.tap(); return true } }
+            return false
+        }
+    }
     /// Answers a question from iOS itself, if it comes.
     private func answer(_ labels: String..., seconds: Double = 8) {
         let end = Date().addingTimeInterval(seconds)

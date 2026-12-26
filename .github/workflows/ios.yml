@@ -27,7 +27,6 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Perch.app out/Payload/
           (cd out && zip -qry Perch.ipa Payload && rm -rf Payload)
           ls -la out
-          shasum -a 256 out/Perch.ipa; echo BEGIN-IPA; base64 -b 4000 -i out/Perch.ipa; echo END-IPA
       - uses: actions/upload-artifact@v7
         with: { name: Perch-ipa, path: out/Perch.ipa }
   try:
@@ -38,7 +37,8 @@ jobs:
       - run: brew install -q xcodegen ffmpeg libheif
       - run: npm ci
       - run: bash ios/test.sh
-      - if: always()
+      - name: Print the screenshots, for those who can read this log but not download the files
+        if: always() && github.ref != 'refs/heads/main'
         run: |
           cd /tmp/perch-shots; for f in *.png; do sips -s format jpeg -Z 1100 $f --out ${f%.png}.jpg >/dev/null; done
           tar cf s.tar *.jpg; echo BEGIN-SHOTS; base64 -b 4000 -i s.tar; echo END-SHOTS
