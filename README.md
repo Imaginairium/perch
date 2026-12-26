@@ -76,7 +76,7 @@ The app and the server update separately. If one gets too old for the other, the
 
 1. Sign in with your site's address and password.
 2. Turn on **Back up this iPhone** on the Backup page. The first time, leave the app open on Wi-Fi with the charger in.
-3. Optional, but much faster: under **At home**, enter your server's address in the house, such as `192.168.1.5:3400`.
+3. Optional, but much faster: under **At home**, enter your server's address in the house, such as `192.168.0.20:3400`.
 
 What to know:
 

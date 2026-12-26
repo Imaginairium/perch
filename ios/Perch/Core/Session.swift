@@ -130,7 +130,7 @@ import SwiftUI
             isHome = true
             return Vault.save(account)
         }
-        throw PerchError(message: "Your Perch doesn't answer there. Use the address with its port, such as 192.168.1.5:3400, while you're on your home Wi-Fi.")
+        throw PerchError(message: "Your Perch doesn't answer there. Use the address with its port, such as 192.168.0.20:3400, while you're on your home Wi-Fi.")
     }
     func findHome() async {
         guard let home = account?.home, online else { isHome = false; return }

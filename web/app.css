@@ -374,6 +374,7 @@ progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress
   #figures{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
   .tools .chips:not(.icons){order:5;flex:1 0 100%;overflow-x:auto;scrollbar-width:none}
   .tools h1{margin-right:auto}
+  #page-home .head{flex-wrap:wrap;gap:10px}#page-home .devices{order:3;flex:1 0 100%}.devices button{flex:1}
   .tools .search{order:4;flex:1 0 100%;max-width:none;margin:0}
   #selection,#toasts,#unsaved{margin-bottom:68px}
   #unsaved{left:var(--gutter);padding-left:16px}#unsaved .text{margin-right:auto}#unsaved .btn{padding:0 15px}

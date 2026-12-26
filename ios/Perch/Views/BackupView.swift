@@ -122,7 +122,7 @@ struct HomeAddressView: View {
     var body: some View {
         Form {
             Section {
-                TextField("192.168.1.5:3400", text: $text).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("192.168.0.20:3400", text: $text).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(busy ? "Checking" : "Save") {
                     busy = true
                     Task { if await attempt({ try await Session.shared.setHome(text) }) { dismiss() }; busy = false }
