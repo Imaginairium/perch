@@ -40,7 +40,7 @@ struct BackupView: View {
                     LabeledContent("In Perch", value: "\(counted(library.remoteCount, "item")), \(library.remoteBytes.bytes)")
                     Button("Sign out", role: .destructive) { signingOut = true }
                         .confirmationDialog("Sign out?", isPresented: $signingOut, titleVisibility: .visible) { Button("Sign out", role: .destructive) { Task { await session.signOut() } } } message: { Text("Backup stops. Everything already in Perch stays there.") }
-                } header: { Text("Your Perch") } footer: { Text("Perch for iPhone \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")") }
+                } header: { Text("Your Perch") } footer: { Text("App \(Versions.app)\(session.serverVersion.map { ", server \($0)" } ?? "")") }
             }
             .navigationTitle("Backup")
             .refreshable { await session.findHome(); await attempt { try await library.sync() }; backup.start() }
@@ -122,7 +122,7 @@ struct HomeAddressView: View {
     var body: some View {
         Form {
             Section {
-                TextField("192.168.1.5:3400", text: $text).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("192.168.0.20:3400", text: $text).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(busy ? "Checking" : "Save") {
                     busy = true
                     Task { if await attempt({ try await Session.shared.setHome(text) }) { dismiss() }; busy = false }

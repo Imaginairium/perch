@@ -62,15 +62,26 @@ your site to ShareX as a URL shortener.
 ## iPhone app
 
 The app backs up your camera roll to your own server, like iCloud Photos does to Apple's. It needs iOS 17 or later
-and Perch 0.8 or later. Download `Perch.ipa` from [Releases](https://github.com/Imaginairium/perch/releases) and sign
-it with your own Apple ID, using a tool such as SideStore or Sideloadly.
+and Perch 0.8 or later. To install it and get its updates, add this source in FlareStore, SideStore or AltStore:
+
+```
+https://raw.githubusercontent.com/Imaginairium/perch/app-source/apps.json
+```
+
+In FlareStore, turn on automatic updates in its settings. Always sign with the same certificate and keep the bundle ID
+`app.perch.ios`, or iOS treats an update as a different app. You can also download `Perch.ipa` from
+[Releases](https://github.com/Imaginairium/perch/releases) and sign it yourself.
+
+The app and the server update separately. If one gets too old for the other, the app's Backup page says which to update.
 
 1. Sign in with your site's address and password.
 2. Turn on **Back up this iPhone** on the Backup page. The first time, leave the app open on Wi-Fi with the charger in.
-3. Optional, but much faster: under **At home**, enter your server's address in the house, such as `192.168.1.5:3400`.
+3. Optional, but much faster: under **At home**, enter your server's address in the house, such as `192.168.0.20:3400`.
 
 What to know:
 
+- Uploads from your iPhone and your PC stay apart. **PC**, **iPhone** and **Everything** switch between them on the site and
+  under Files in the app. If one is in the wrong place, move it from its menu.
 - Photos go into a private library, apart from Files. It has a **Photos** page on the site, and nothing in it has a
   public link. **Copy link** makes a copy in Files without the location, and that copy gets the link.
 - Originals are kept exactly: Live Photos with their clip, edited photos with the version before the edit, and raw files.
@@ -113,3 +124,5 @@ The page is plain HTML, CSS and JavaScript in `web/`, with no build step.
 `themes.js` lists the themes, `app.css` holds the styling, and `ui.js` holds the animation springs.
 Run `npm install`, then `npm run dev` (needs Node 24, ffmpeg and libheif's `heif-convert`) or `npm test`.
 The iPhone app is in `ios/`, written in SwiftUI. `ios/test.sh` tries it in a simulator against a real server.
+For a new version, raise `MARKETING_VERSION` in `ios/project.yml` and describe it in `ios/CHANGELOG.md`. A push to main then
+publishes the IPA and updates the source.

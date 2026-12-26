@@ -2,9 +2,9 @@
 import * as api from './api.js';
 import { embeds, forPasting } from './rules.js';
 import { createStorage, storageBody } from './storage.js';
-import { BUILT_WITH, GITHUB, INSPIRED_BY, REPO } from './credits.js';
+import { APP_SOURCE, BUILT_WITH, GITHUB, INSPIRED_BY, REPO } from './credits.js';
 import { FONTS, THEMES } from './themes.js';
-import { $, $$, ask, esc, icon, move, reveal, SPRING, toast } from './ui.js';
+import { $, $$, ask, copy, esc, icon, move, reveal, SPRING, toast } from './ui.js';
 
 const COLORS = ['#ff5c6c', '#ff8a3d', '#f2c230', '#3ecf8e', '#2fb8d8', '#4b7bff', '#a879ff', '#e06be0', '#8d8d93'];
 const PICTURES = { auto: ['Match device', '#f4f4f2', '#1d1d1f', '#ff5c6c'], light: ['Light', '#f4f4f2', '#ffffff', '#ff5c6c'], dark: ['Dark', '#121213', '#1d1d1f', '#ff5c6c'] };
@@ -96,7 +96,9 @@ const TABS = {
     <label class="field"><span>New password</span><input type="password" id="pass-next" autocomplete="new-password" minlength="8" required></label>
     <button class="btn quiet">Change password</button></form>
     <button class="btn quiet" data-act="logout">Sign out</button>
-    <h2>iPhones</h2><p>In the Perch app, sign in with this site's address and your password. The app backs up your camera roll to a private library here. Changing your password signs phones out too.</p><ul id="phones" class="files"></ul>`],
+    <h2>iPhones</h2><p>In the Perch app, sign in with this site's address and your password. The app backs up your camera roll to a private library here. Changing your password signs phones out too.</p>
+    <p>To install the app and get its updates, add this source in FlareStore, or in any app that reads AltStore sources:</p>
+    <button class="btn quiet" data-act="app-source">${icon('copy')}<b>Copy source address</b></button><ul id="phones" class="files"></ul>`],
   about: ['About', () => `<div class="hero"><img src="-/icon.svg" width="92" height="92" alt=""><div><h2>Perch</h2><p id="version"></p>
       <a class="btn" href="${REPO}" target="_blank" rel="noopener">${GITHUB}<b>See it on GitHub</b></a></div></div>
     <p>A home for your images, GIFs and videos, made by <a href="https://github.com/Imaginairium" target="_blank" rel="noopener">Imaginairium</a> with Claude.</p>
@@ -276,6 +278,7 @@ export function createSettings(root, { get, defaults, apply, stats, sample, wall
       await api.newKey();
       toast('New key made. Download the ShareX file again.');
     },
+    'app-source': () => copy(APP_SOURCE, 'Source address copied'),
     'drop-phone': async (b) => {
       if (!(await ask({ title: `Sign out ${b.dataset.name}?`, text: 'It stops backing up until you sign in on it again. Photos already here stay.', ok: 'Sign out', bad: true }))) return;
       await api.removeDevice(b.dataset.id);

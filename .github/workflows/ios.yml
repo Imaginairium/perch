@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # never stop halfway through a release
 jobs:
   ipa:
     runs-on: macos-26
@@ -31,12 +31,17 @@ jobs:
         with: { name: Perch-ipa, path: out/Perch.ipa }
   try:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: brew install -q xcodegen ffmpeg libheif
       - run: npm ci
       - run: bash ios/test.sh
+      - name: Print the screenshots, for those who can read this log but not download the files
+        if: failure() || github.ref != 'refs/heads/main'
+        run: |
+          cd /tmp/perch-shots; for f in *.png; do sips -s format jpeg -Z 1100 $f --out ${f%.png}.jpg >/dev/null; done
+          tar cf s.tar *.jpg; echo BEGIN-SHOTS; base64 -b 4000 -i s.tar; echo END-SHOTS
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: screenshots, path: /tmp/perch-shots }
@@ -53,4 +58,16 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           v=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' ios/project.yml)
-          gh release view "ios-$v" >/dev/null 2>&1 || gh release create "ios-$v" Perch.ipa --title "Perch for iPhone $v" --notes "Unsigned: sign it with your own Apple ID to install it."
+          gh release view "ios-$v" >/dev/null 2>&1 || gh release create "ios-$v" Perch.ipa --title "Perch for iPhone $v" --notes "$(node ios/source.mjs notes "$v")"
+      - name: Update the source that FlareStore and similar apps read
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" >releases.json
+          node ios/source.mjs apps releases.json >apps.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q origin app-source; then git worktree add -q ../source FETCH_HEAD; else git worktree add -q --detach ../source && git -C ../source checkout -q --orphan app-source && git -C ../source rm -rfq .; fi
+          cp apps.json ../source/
+          cd ../source
+          git add apps.json
+          git diff --cached --quiet || { git commit -qm "List the newest iPhone app"; git push origin HEAD:refs/heads/app-source; }

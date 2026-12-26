@@ -10,6 +10,13 @@ final class PerchUITests: XCTestCase {
     private func need(_ e: XCUIElement, _ seconds: TimeInterval = 15, _ line: UInt = #line) {
         if !e.waitForExistence(timeout: seconds) { shot("problem-line-\(line)"); XCTFail("Missing: \(e)", line: line) }
     }
+    /// When a question from iOS is in the way of a tap, XCTest would answer it by itself, and with "Don't Allow".
+    override func setUp() {
+        addUIInterruptionMonitor(withDescription: "Questions from iOS") { alert in
+            for l in ["Allow Full Access", "Not Now", "Allow"] { let b = alert.buttons[l].firstMatch; if b.exists { b.tap(); return true } }
+            return false
+        }
+    }
     /// Answers a question from iOS itself, if it comes.
     private func answer(_ labels: String..., seconds: Double = 8) {
         let end = Date().addingTimeInterval(seconds)
@@ -42,10 +49,13 @@ final class PerchUITests: XCTestCase {
         app.secureTextFields["password"].press(forDuration: 1.2)
         if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
         app.secureTextFields["password"].typeText("just for testing\n")
-        answer("Not Now", seconds: 4)
-        need(app.buttons["Allow access to photos"])
-        app.buttons["Allow access to photos"].tap()
-        answer("Allow Full Access", seconds: 60)
+        // iOS may ask to save the password before, during or after this, and on a busy Mac either question can take a while.
+        let end = Date().addingTimeInterval(150)
+        while !app.buttons["photo"].firstMatch.exists, Date() < end {
+            answer("Not Now", "Allow Full Access", seconds: 2)
+            let ask = app.buttons["Allow access to photos"]
+            if ask.exists, ask.isHittable { ask.tap() }
+        }
         need(app.buttons["photo"].firstMatch, 30)
         answer("Not Now", seconds: 5)
         shot("02-photos-before")
@@ -83,7 +93,18 @@ final class PerchUITests: XCTestCase {
         tab("Files")
         need(app.navigationBars["Files"])
         sleep(2)
+        let fromPC = app.staticTexts["from-the-pc"], ours = app.staticTexts["big"]
+        need(ours)
+        XCTAssertFalse(fromPC.exists)
         shot("09-files")
+        app.segmentedControls.buttons["PC"].tap()
+        need(fromPC)
+        XCTAssertFalse(ours.exists)
+        shot("09-files-pc")
+        app.segmentedControls.buttons["Everything"].tap()
+        need(fromPC)
+        need(ours)
+        shot("09-files-everything")
 
         tab("Backup")
         let free = app.buttons["Free up space on this iPhone"].firstMatch
@@ -117,7 +138,7 @@ final class PerchUITests: XCTestCase {
         app.launch()
         need(app.buttons["photo"].firstMatch, 30)
         FileManager.default.createFile(atPath: "/tmp/perch-shots/add-one", contents: nil)
-        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'not backed up'")).firstMatch, 60)
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'not backed up'")).firstMatch, 150)
         XCUIDevice.shared.press(.home)
         sleep(40)
         FileManager.default.createFile(atPath: "/tmp/perch-shots/still-away", contents: nil)
@@ -126,5 +147,50 @@ final class PerchUITests: XCTestCase {
         need(app.buttons["photo"].firstMatch)
         need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 30)
         shot("14-end")
+    }
+
+    /// Run after the server got 20,000 photos: does the app stay quick?
+    func testManyPhotos() throws {
+        let photo = app.buttons["photo"].firstMatch
+        let before = Date()
+        app.launch()
+        need(photo, 30)
+        let few = Date().timeIntervalSince(before) // starting with a handful of photos, on this Mac
+        tab("Backup")
+        sleep(5)
+        app.swipeUp()
+        need(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '20,0' OR value CONTAINS '20,0'")).firstMatch, 90) // all of them have been listed
+        sleep(5) // the list is kept for next time
+        app.terminate()
+
+        let start = Date()
+        app.launch()
+        need(photo, 30)
+        let ready = Date().timeIntervalSince(start)
+        shot("20-many")
+        let scroll = Date()
+        for _ in 0..<12 { app.swipeUp(velocity: .fast) }
+        let scrolled = Date().timeIntervalSince(scroll)
+        shot("21-many-scrolled")
+        need(photo)
+        let onScreen = app.buttons.matching(identifier: "photo").allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 200 } // some that scrolled away are still listed
+        let open = Date()
+        try XCTUnwrap(onScreen).tap()
+        need(app.buttons["Copy link"])
+        let opened = Date().timeIntervalSince(open)
+        shot("22-many-viewer")
+        try? "20,000 photos: shown after \(few) s before and \(ready) s, 12 swipes in \(scrolled) s, opened in \(opened) s".write(toFile: "/tmp/perch-shots/many.txt", atomically: true, encoding: .utf8)
+        XCTAssertLessThan(ready, few + 5)
+        XCTAssertLessThan(scrolled, 40)
+        XCTAssertLessThan(opened, 8)
+        app.buttons["Close"].tap()
+        need(photo)
+        let together = Date()
+        tab("Files")
+        app.segmentedControls.buttons["Everything"].tap()
+        need(app.staticTexts["from-the-pc"])
+        XCTAssertLessThan(Date().timeIntervalSince(together), 15)
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        shot("23-many-files")
     }
 }

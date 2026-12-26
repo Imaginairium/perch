@@ -21,6 +21,9 @@ import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.
 
 const root = path.join(import.meta.dirname, '..');
 const { version } = JSON.parse(readFileSync(path.join(root, 'package.json')));
+/* The app and the site update separately. Older versions of the iPhone app than this ask for an update.
+   Raise it only when something they rely on had to change: test/photos.test.js shows what that is. */
+const OLDEST_APP = '1.0.0';
 /* What the sign-in page may know, so it matches your theme. */
 const PUBLIC_LOOK = ['siteName', 'accent', 'theme', 'bgColor', 'panelColor', 'textColor', 'font', 'corners', 'motion'];
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'warn' }, requestTimeout: 0, routerOptions: { maxParamLength: 200 } });
@@ -88,7 +91,7 @@ app.get('/api/me', (req) => {
   return {
     state: !auth.hasPassword() ? 'setup' : owner ? 'in' : 'out',
     settings: owner ? s : Object.fromEntries(PUBLIC_LOOK.map((k) => [k, s[k]])),
-    ...(owner && { version, defaults: DEFAULTS, photos: photos.totals().photos > 0 || auth.listDevices().length > 0 }),
+    ...(owner && { version, oldestApp: OLDEST_APP, defaults: DEFAULTS, photos: photos.totals().photos > 0 || auth.listDevices().length > 0 }),
     base: baseUrl(req),
   };
 });
@@ -123,6 +126,8 @@ app.get('/api/hello', (req, reply) => {
 });
 
 /* ---------- Uploads ---------- */
+/* Phone or computer? The app has its own key. A browser says what it runs on; ShareX is always a computer. */
+const fromPhone = (req) => Boolean(auth.deviceOf(req)) || /iPhone|iPod|Android.+Mobile/.test(req.headers['user-agent'] || '');
 const arrived = new Map(); // upload id from the browser -> file id, for the last few hundred
 app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
   // A browser that lost the connection sends the same file again. If the first try did arrive, use that one.
@@ -140,7 +145,7 @@ app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
     try {
       await pipeline(part.file, createWriteStream(tmp));
       if (part.file.truncated) return reply.code(413).send({ error: `That file is over the ${settings().maxMb} MB limit` });
-      item = await media.addMedia(tmp, part.filename);
+      item = await media.addMedia(tmp, part.filename, fromPhone(req) ? 'phone' : 'pc');
     } finally {
       await rm(tmp, { force: true });
     }

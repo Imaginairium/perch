@@ -102,8 +102,8 @@ enum Stager {
         o.deliveryMode = .highQualityFormat
         o.isNetworkAccessAllowed = true
         o.version = .current
-        let image: UIImage? = await withCheckedContinuation { done in
-            PHImageManager.default().requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .default, options: o) { image, _ in done.resume(returning: image) }
+        let image: UIImage? = await once { done in
+            PHImageManager.default().requestImage(for: asset, targetSize: PHImageManagerMaximumSize, contentMode: .default, options: o) { image, _ in done(image) }
         }
         guard let data = image?.jpegData(compressionQuality: 0.95) else { throw PhotoError(message: "iOS couldn't open this picture") }
         return data
@@ -164,13 +164,13 @@ struct PieceWriter {
             if room == 0 {
                 try handle?.close()
                 let url = dir.appendingPathComponent("\(role).\(n)")
-                guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw PerchError(status: 1, message: "This iPhone is out of space") }
+                guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw PhotoError(message: "This iPhone doesn't have enough free space to prepare it") }
                 handle = try FileHandle(forWritingTo: url)
                 n += 1
                 room = Stager.pieceSize
             }
             let part = rest.prefix(room)
-            do { try handle!.write(contentsOf: part) } catch { throw PerchError(status: 1, message: "This iPhone is out of space") }
+            do { try handle!.write(contentsOf: part) } catch { throw PhotoError(message: "This iPhone doesn't have enough free space to prepare it") }
             room -= part.count
             rest = rest.dropFirst(part.count)
         }

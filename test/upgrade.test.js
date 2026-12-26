@@ -37,6 +37,7 @@ test('a 0.1 data folder keeps working, twice', async () => {
     const up = await (await fetch(`${site}/api/upload`, { method: 'POST', body: form, headers: { authorization: 'Bearer old-upload-key' } })).json();
     assert.match(up.url, /^https:\/\/i\.example\.com\//);
     assert.equal(up.item.embed, null);
+    assert.equal(up.item.source, 'pc');
     const phone = await (await fetch(`${site}/api/devices`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"x"}' })).json();
     assert.match(phone.error, /choose a password/); // this folder never had one
     server.kill();

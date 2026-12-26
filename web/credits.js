@@ -6,3 +6,5 @@ export const BUILT_WITH = [
   ['SQLite', 'https://sqlite.org', 'the list of files'], ['Node.js', 'https://nodejs.org', 'runs it all'], ['Onest', 'https://fontsource.org/fonts/onest', 'the font'],
 ];
 export const INSPIRED_BY = [['Zipline', 'https://github.com/diced/zipline'], ['Fireshare', 'https://github.com/ShaneIsrael/fireshare']];
+/* Where app stores such as FlareStore look for the iPhone app. ios/source.mjs makes it. */
+export const APP_SOURCE = 'https://raw.githubusercontent.com/Imaginairium/perch/app-source/apps.json';

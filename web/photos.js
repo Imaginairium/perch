@@ -20,7 +20,7 @@ export function createPhotos(root, { onOpen, onChanged }) {
   const grid = createGrid($('.grid', root), { onOpen: (id) => (show === 'trash' ? menuAt([id]) : onOpen(grid, id)), onSelect: (ids) => { picked = ids; count(); }, onMenu: (ids, x, y) => openMenu(x, y, menu(ids)) });
 
   /* The grid and the viewer read the same names for photos as for files. */
-  const shape = (p) => ({ ...p, photo: true, created: p.taken, locked: false, preparing: null, live: p.parts.some((x) => x.role === 'live') });
+  const shape = (p) => ({ ...p, photo: true, created: p.taken, locked: false, preparing: null, opens: 0, live: p.parts.some((x) => x.role === 'live') });
   let asking = null;
   function refresh() {
     asking ||= (async () => {
@@ -70,10 +70,11 @@ export function createPhotos(root, { onOpen, onChanged }) {
     grid.clearSelection();
     await refresh();
   });
-  const share = (ids) => safely(async () => {
+  /* Links to files can go along, for when both are selected. */
+  const share = (ids, more = []) => safely(async () => {
     const fresh = ids.some((id) => !all.get(id).shared);
     if (fresh) toast(ids.length === 1 ? 'Making a link' : 'Making links');
-    const made = [];
+    const made = [...more];
     for (const id of ids) made.push((await api.sharePhoto(id)).url);
     copy(made.join('\n'), fresh ? 'Link copied. The shared copy is in Files, without its location.' : 'Link copied', 5000);
     refresh();
@@ -86,9 +87,9 @@ export function createPhotos(root, { onOpen, onChanged }) {
       await new Promise((r) => { setTimeout(r, 350); });
     }
   }
-  function menu(ids, inViewer) {
+  function menu(ids, inViewer, from = grid) {
     const list = ids.map((id) => all.get(id));
-    if (show === 'trash') {
+    if (show === 'trash' && !root.hidden) {
       return [{ icon: 'open', label: 'Restore', run: () => restore(ids) }, { icon: 'trash', label: 'Erase for good…', danger: true, run: () => erase(ids) }];
     }
     const faved = list.every((p) => p.fav);
@@ -96,7 +97,7 @@ export function createPhotos(root, { onOpen, onChanged }) {
       { icon: 'link', label: list.every((p) => p.shared) ? 'Copy link' : ids.length === 1 ? 'Make a link and copy it' : 'Make links and copy them', run: () => share(ids) },
       { icon: 'down', label: ids.length === 1 ? 'Download original' : `Download ${ids.length} originals`, run: () => save(ids) },
       { icon: 'heart', label: faved ? 'Remove from favorites' : 'Add to favorites', run: () => fav(ids, !faved) },
-      !inViewer && ids.length === 1 && { icon: 'check', label: 'Select', run: () => grid.select(ids[0]) },
+      !inViewer && ids.length === 1 && { icon: 'check', label: 'Select', run: () => from.select(ids[0]) },
       null,
       { icon: 'trash', label: 'Delete from Perch', danger: true, run: () => remove(ids) },
     ].filter((x) => x !== false);
@@ -116,9 +117,10 @@ export function createPhotos(root, { onOpen, onChanged }) {
   addEventListener('resize', () => { if (!root.hidden) slidePill(chips); });
 
   return {
-    grid, menu, refresh, share, remove, fav,
+    grid, menu, refresh, share, remove, fav, save,
+    list: () => [...all.values()].filter((p) => !p.deleted),
     has: (id) => all.has(id), get: (id) => all.get(id), get size() { return all.size; },
     open() { slidePill(chips); update(false); if (!all.size) move($('.blank', root), [{ opacity: 0 }, { opacity: 1 }], 400, SPRING); refresh(); },
-    stale() { if (!root.hidden || all.size) refresh(); },
+    stale: () => refresh(),
   };
 }

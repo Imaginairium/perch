@@ -46,6 +46,8 @@ struct FileItem: Codable, Identifiable, Hashable, Sendable {
     var created: Double
     var locked: Bool
     var embed: Bool?
+    /// "phone" or "pc". Servers before 0.9 don't say.
+    var source: String?
     var date: Date { Date(timeIntervalSince1970: created / 1000) }
 }
 
@@ -56,7 +58,20 @@ struct SiteSettings: Codable, Sendable {
     var publicUrl: String?
     var trashDays: Int?
 }
-struct Me: Codable, Sendable { var state: String; var settings: SiteSettings; var version: String? }
+struct Me: Codable, Sendable { var state: String; var settings: SiteSettings; var version: String?; var oldestApp: String? }
+
+/// The app and the server update separately. Each says what it needs from the other, so you hear about it in plain words.
+enum Versions {
+    static let app = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    /// The oldest Perch server this app works with. Raise it when the app starts to use something new there.
+    static let oldestServer = "0.8.0"
+    static func older(_ a: String, than b: String) -> Bool { a.compare(b, options: .numeric) == .orderedAscending }
+    static func advice(_ me: Me) -> String? {
+        if let v = me.version, older(v, than: oldestServer) { return "Your Perch (\(v)) needs an update for this app. Press Update in Dockge." }
+        if let v = me.oldestApp, older(app, than: v) { return "Your Perch needs a newer version of this app. Update it in FlareStore." }
+        return nil
+    }
+}
 
 /// One file that belongs to a photo, on its way to the server.
 struct OutgoingFile: Codable, Sendable { var role: String; var name: String; var size: Int64; var hash: String }

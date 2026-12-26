@@ -65,6 +65,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu, onCo
     $('.name p', root).textContent = [
       `${item.w} × ${item.h}`, size(item.size), item.duration && clock(item.duration),
       new Date(item.created).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+      (item.photo || item.source === 'phone') && 'from iPhone',
       item.locked && 'locked', item.preparing !== null && item.preparing !== undefined && `getting ready for Discord${item.preparing ? `: ${item.preparing}%` : ''}`,
       item.photo ? [item.live && 'Live Photo', item.shared ? 'has a link' : 'only you can see it'].filter(Boolean).join('  ·  ') : item.opens === 1 ? 'opened once' : item.opens ? `opened ${item.opens} times` : 'not opened yet',
     ].filter(Boolean).join('  ·  ');

@@ -59,11 +59,18 @@ enum Filter: String, CaseIterable, Identifiable {
     /// Phone photo -> what the server knows about it, including ones you deleted from Perch.
     @ObservationIgnored private(set) var known: [String: (id: String, modified: Int64)] = [:]
     @ObservationIgnored private var cursor = 0
+    @ObservationIgnored private var round = 0
+    @ObservationIgnored private var missed = false
     @ObservationIgnored private var building: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Error>?
     @ObservationIgnored private var observing = false
+    @ObservationIgnored private var reading: Task<Void, Never>?
     private(set) var trash: [RemotePhoto] = []
+    /// Everything the server has from the phone's camera roll, newest first. Files shows these next to the uploads.
+    @ObservationIgnored private(set) var inPerch: [Item] = []
+    /// Goes up when inPerch changes, so views needn't compare thousands of photos.
+    private(set) var inPerchVersion = 0
     private(set) var remoteCount = 0
     private(set) var remoteBytes: Int64 = 0
 
@@ -72,12 +79,18 @@ enum Filter: String, CaseIterable, Identifiable {
 
     override private init() {
         super.init()
-        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            cursor = s.cursor
-            take(s.photos)
+        reading = Task { // off the main thread, so a big library doesn't hold up the start
+            let saved = await Task.detached(priority: .userInitiated) { (try? Data(contentsOf: Self.file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } }.value
+            if let saved, Session.shared.account != nil {
+                cursor = saved.cursor
+                take(saved.photos)
+            }
+            fetch()
         }
-        fetch()
     }
+
+    /// Waits until what the app remembered from last time has been read.
+    func ready() async { await reading?.value }
 
     // MARK: The phone
     var canRead: Bool { access == .authorized || access == .limited }
@@ -113,6 +126,7 @@ enum Filter: String, CaseIterable, Identifiable {
     func sync() async throws {
         if let syncing { return try await syncing.value }
         let job = Task {
+            await ready()
             var more = true
             while more {
                 let news = try await Session.shared.api.photos(since: cursor)
@@ -141,10 +155,6 @@ enum Filter: String, CaseIterable, Identifiable {
             remote[p.id] = p
             for a in p.assets { known[a.asset] = (p.id, a.modified) }
         }
-        let alive = remote.values.filter(\.isLive)
-        remoteCount = alive.count
-        remoteBytes = alive.reduce(0) { $0 + $1.allBytes }
-        trash = remote.values.filter { $0.deleted != nil && !$0.purged }.sorted { $0.deleted! > $1.deleted! }
     }
     func forgetServer() {
         cursor = 0
@@ -175,16 +185,34 @@ enum Filter: String, CaseIterable, Identifiable {
     /// While thousands of photos arrive, the grid is only put together again about once a second.
     private func rebuild(now: Bool = false) {
         if now { building?.cancel(); building = nil }
-        guard building == nil else { return }
+        guard building == nil else { missed = true; return }
+        round += 1
+        let mine = round
         building = Task {
-            if !now { try? await Task.sleep(for: .seconds(1)) }
+            if !now { try? await Task.sleep(for: .seconds(remote.count + assets.count > 5000 ? 3 : 1)) }
             if Task.isCancelled { return }
-            let (a, r, k, f) = (assets, remote, known, filter)
-            let next = await Task.detached(priority: .userInitiated) { Self.build(a, r, k, f) }.value
-            if Task.isCancelled { return }
+            missed = false // whatever changes from here on needs another round
+            let (a, r, k, f, old) = (assets, remote, known, filter, months)
+            let before = inPerch
+            let next = await Task.detached(priority: .userInitiated) {
+                let alive = r.values.filter(\.isLive)
+                let built = Self.build(a, r, k, f)
+                let there = alive.map { Item(id: $0.id, remote: $0) }.sorted { $0.date > $1.date }
+                return (months: built == old ? nil : built, there: there == before ? nil : there, count: alive.count, bytes: alive.reduce(Int64(0)) { $0 + $1.allBytes },
+                        trash: r.values.filter { $0.deleted != nil && !$0.purged }.sorted { $0.deleted! > $1.deleted! })
+            }.value
+            if mine != round { return } // a newer one took over
             building = nil
-            if next != months { withAnimation(.snappy(duration: 0.35)) { months = next } }
+            remoteCount = next.count
+            if let t = next.there { inPerch = t; inPerchVersion += 1 }
+            remoteBytes = next.bytes
+            if trash != next.trash { trash = next.trash }
+            if let m = next.months {
+                // Working out where thousands of tiles move to would make scrolling stutter.
+                if next.count + a.count < 3000 { withAnimation(.snappy(duration: 0.35)) { months = m } } else { months = m }
+            }
             loaded = true
+            if missed { rebuild() }
         }
     }
     private nonisolated static func build(_ assets: PHFetchResult<PHAsset>, _ remote: [String: RemotePhoto], _ known: [String: (id: String, modified: Int64)], _ filter: Filter) -> [Month] {

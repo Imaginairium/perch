@@ -5,6 +5,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import sharp from 'sharp';
 
@@ -55,7 +56,11 @@ test('a phone signs in once and can be signed out from the site', async () => {
   token = 'nope';
   assert.equal((await call('GET', '/api/photos')).status, 401);
   token = phone.token;
-  assert.equal((await call('GET', '/api/me')).state, 'in');
+  const me = await call('GET', '/api/me');
+  assert.equal(me.state, 'in');
+  // The app compares both to say which of the two needs an update.
+  assert.match(me.version, /^\d+\.\d+\.\d+$/);
+  assert.match(me.oldestApp, /^\d+\.\d+\.\d+$/);
   const nonce = 'a-nonce-from-the-phone';
   assert.equal((await call('GET', `/api/hello?device=${phone.id}&nonce=${nonce}`)).proof, createHmac('sha256', sha(phone.token)).update(nonce).digest('hex'));
   const extra = await (await at({ password: 'correct horse' })).json();
@@ -183,6 +188,46 @@ test('sharing makes a link without the location, once', async () => {
   assert.ok(!execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags', out]).toString().includes('51.5'));
 });
 
+test('uploads from the phone and the PC can be told apart', async () => {
+  const form = () => { const f = new FormData(); f.append('file', new Blob([Buffer.from(small)]), 'shot.png'); return f; };
+  const small = await picture('#123456').png().toBuffer();
+  const upload = async (headers) => (await (await fetch(`${site}/api/upload`, { method: 'POST', headers, body: form() })).json()).item;
+  const app = await upload({ authorization: `Bearer ${token}` });
+  assert.equal(app.source, 'phone');
+  const login = await fetch(`${site}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"correct horse"}' });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await upload({ cookie, 'x-perch': '1', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })).source, 'pc');
+  assert.equal((await upload({ cookie, 'x-perch': '1', 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)' })).source, 'phone');
+  assert.equal((await call('PATCH', `/api/items/${app.id}`, { source: 'pc' })).source, 'pc');
+  assert.equal((await call('PATCH', `/api/items/${app.id}`, { source: 'toaster' })).source, 'pc');
+});
+test('a 0.8 library full of backups survives the update to 0.9', async () => {
+  const before = await call('GET', '/api/photos');
+  const shot = await jpg('#0a7');
+  const files = [['main', 'IMG_7001.JPG', shot]];
+  const { photo } = await send('from-0.8', files);
+  const shared = (await call('POST', `/api/photos/${photo.id}/share`, {})).item.id;
+  const form = (name) => { const f = new FormData(); f.append('file', new Blob([shot]), name); return f; };
+  const upload = async (name) => (await (await fetch(`${site}/api/upload`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form(name) })).json()).item.id;
+  const [named, coded, pc] = [await upload('IMG_7002.jpg'), await upload('0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0.jpg'), await upload('ShareX_x9Kd2.png')];
+  server.kill();
+  await new Promise((r) => { server.once('exit', r); });
+  const db = new DatabaseSync(path.join(data, 'perch.db')); // back to how 0.8 left it
+  const { user_version: level } = db.prepare('PRAGMA user_version').get();
+  db.exec(`ALTER TABLE media DROP COLUMN source; PRAGMA user_version = ${level - 1}`);
+  db.close();
+  await start();
+  const items = await (await fetch(`${site}/api/items`, { headers: { authorization: `Bearer ${token}` } })).json(); // the phone is still signed in
+  const from = Object.fromEntries(items.map((m) => [m.id, m.source]));
+  assert.deepEqual([from[shared], from[named], from[coded], from[pc]], ['phone', 'phone', 'phone', 'pc']);
+  const after = await call('GET', '/api/photos');
+  assert.equal(after.photos.length, before.photos.length + 1);
+  assert.equal(after.reset, false);
+  const again = await announce('from-0.8', files);
+  assert.equal(again.state, 'done'); // nothing is sent twice
+  assert.equal(again.photo.id, photo.id);
+  assert.deepEqual((await call('GET', `/api/photos/${photo.id}/file`)).bytes, shot);
+});
 test('changing the password signs phones out', async () => {
   await call('POST', '/api/password', { current: 'correct horse', next: 'battery staple' });
   assert.equal((await call('GET', '/api/photos')).status, 401);

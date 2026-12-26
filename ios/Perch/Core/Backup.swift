@@ -75,6 +75,7 @@ import SwiftUI
     private var blocker: String? {
         let s = Session.shared
         if !s.online { return "Waiting for a connection" }
+        if let a = s.advice { return a }
         if s.metered, !cellular { return "Waiting for Wi-Fi" }
         return nil
     }
@@ -91,7 +92,7 @@ import SwiftUI
                 try await Library.shared.sync()
                 try await noteChanges()
                 let list = await pending()
-                Stager.tidy(keep: Set(list.map(Stager.folderName)))
+                await Task.detached(priority: .utility) { Stager.tidy(keep: Set(list.map(Stager.folderName))) }.value
                 left = list.count
                 if list.isEmpty {
                     state = .done
@@ -116,6 +117,7 @@ import SwiftUI
     // MARK: What is left
     /// Photos the server doesn't have yet, or has in an older version. Newest first, videos last.
     private func pending() async -> [PHAsset] {
+        await Library.shared.ready()
         let (assets, known, remote, failures, videos) = (Library.shared.assets, Library.shared.known, Library.shared.remote, failures, videos)
         return await Task.detached(priority: .utility) {
             var photos: [PHAsset] = [], films: [PHAsset] = []
@@ -155,13 +157,21 @@ import SwiftUI
     private func work(_ list: [PHAsset]) async throws {
         var queue = list.makeIterator()
         try await withThrowingTaskGroup(of: Void.self) { group in
-            for _ in 0..<3 { if let asset = queue.next() { group.addTask { try await self.one(asset) } } }
-            while try await group.next() != nil {
-                if blocker == nil, let asset = queue.next() { group.addTask { try await self.one(asset) } }
+            var busy = 0, waiting = queue.next()
+            while true {
+                // Several photos at a time, but long videos one by one: they are prepared on the iPhone first, which takes room.
+                while let asset = waiting, blocker == nil, busy < (asset.mediaType == .video || isHot ? 1 : 4) {
+                    group.addTask { try await self.one(asset) }
+                    busy += 1
+                    waiting = queue.next()
+                }
+                guard try await group.next() != nil else { break }
+                busy -= 1
             }
         }
         try Task.checkCancellation()
     }
+    private var isHot: Bool { ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue }
     private func one(_ asset: PHAsset) async throws {
         now.append(asset)
         defer { now.removeAll { $0 == asset } }
@@ -212,11 +222,22 @@ import SwiftUI
         for (role, pieces) in need.sorted(by: { $0.key < $1.key }) {
             for n in pieces {
                 try Task.checkCancellation()
-                let r = try await Session.shared.api.send(job.piece(role, n), upload, role, n)
+                let r = try await piece(job, upload, role, n)
                 if r.state == "done" { return r.photo }
             }
         }
         throw PerchError(status: 410, message: "The server is missing a piece")
+    }
+
+    /// A short gap in the connection only costs one piece, not the whole photo.
+    private func piece(_ job: Job, _ upload: String, _ role: String, _ n: Int) async throws -> BeginAnswer {
+        for wait in [1.0, 4.0] {
+            do { return try await Session.shared.api.send(job.piece(role, n), upload, role, n) } catch let e as PerchError where e.isConnection {
+                try await Task.sleep(for: .seconds(wait))
+                await Session.shared.findHome() // perhaps you just left the house
+            }
+        }
+        return try await Session.shared.api.send(job.piece(role, n), upload, role, n)
     }
 
     // MARK: Leaving the app

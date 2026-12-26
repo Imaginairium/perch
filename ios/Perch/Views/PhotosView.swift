@@ -7,7 +7,9 @@ struct PhotosView: View {
     @AppStorage("columns") private var columns = 3
     @State private var picking = false
     @State private var picked: Set<String> = []
-    @State private var open: Item?
+    @State private var open: Opened?
+    /// The list as it was when a photo was opened, so it is only put together once.
+    private struct Opened: Identifiable { let id: String; let items: [Media] }
     @State private var deleting: [Item]?
     @State private var busy: String?
     @Namespace private var space
@@ -24,8 +26,8 @@ struct PhotosView: View {
             .toolbar(picking ? .hidden : .automatic, for: .tabBar)
             .confirmationDialog("Delete", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { DeleteButtons(items: $0) { _ in stop() } } message: { DeleteButtons.explain($0) }
         }
-        .fullScreenCover(item: $open) { item in
-            ViewerView(items: library.months.flatMap(\.items).map(Media.photo), start: item.id).zoomed(item.id, space)
+        .fullScreenCover(item: $open) { o in
+            ViewerView(items: o.items, start: o.id).zoomed(o.id, space)
         }
         .overlay { if let busy { Working(text: busy) } }
         .sensoryFeedback(.selection, trigger: picked.count)
@@ -122,7 +124,7 @@ struct PhotosView: View {
         }
     }
     private func tap(_ i: Item) {
-        if !picking { open = i } else if picked.remove(i.id) == nil { picked.insert(i.id) }
+        if !picking { open = Opened(id: i.id, items: library.months.flatMap(\.items).map(Media.photo)) } else if picked.remove(i.id) == nil { picked.insert(i.id) }
     }
     private func stop() { withAnimation(.snappy) { picking = false; picked = [] } }
 

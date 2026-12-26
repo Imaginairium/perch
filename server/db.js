@@ -64,6 +64,12 @@ const UPGRADES = [
   CREATE TABLE photo_assets (asset TEXT PRIMARY KEY, photo TEXT NOT NULL, modified INTEGER NOT NULL);
   CREATE INDEX photo_assets_photo ON photo_assets (photo);
   CREATE TABLE devices (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL)`,
+  // 0.9: where each file came from, 'phone' or 'pc'. Older files didn't note it. Shared photos are from a phone for sure;
+  // the rest goes by the names iPhones give (IMG_1234, or a long code when the app got no name). You can move a file by hand.
+  `ALTER TABLE media ADD COLUMN source TEXT NOT NULL DEFAULT 'pc';
+  UPDATE media SET source = 'phone' WHERE id IN (SELECT shared FROM photos WHERE shared IS NOT NULL)
+    OR name GLOB 'IMG_[0-9][0-9][0-9][0-9]*'
+    OR (length(name) = 36 AND name NOT GLOB '*[^0-9A-F-]*' AND name LIKE '________-____-____-____-____________')`,
 ];
 const { user_version: level } = db.prepare('PRAGMA user_version').get();
 if (level < UPGRADES.length) {
