@@ -1,0 +1,81 @@
+{
+  "name": "Perch",
+  "identifier": "app.perch.source",
+  "subtitle": "The iPhone app for your own Perch server",
+  "iconURL": "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/Perch/Assets.xcassets/AppIcon.appiconset/icon.png",
+  "website": "https://github.com/Imaginairium/perch",
+  "tintColor": "#FF5C6C",
+  "featuredApps": [
+    "app.perch.ios"
+  ],
+  "apps": [
+    {
+      "name": "Perch",
+      "bundleIdentifier": "app.perch.ios",
+      "developerName": "Perch",
+      "subtitle": "Your photos, backed up to your own server",
+      "localizedDescription": "Backs up your camera roll to your own Perch server, the way iCloud Photos does to Apple’s, and lets you browse, share and save it from there.\n\nNeeds your own Perch server, version 0.8 or later.",
+      "iconURL": "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/Perch/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "tintColor": "#FF5C6C",
+      "category": "photo-video",
+      "screenshots": [
+        {
+          "imageURL": "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/photos.jpg",
+          "width": 506,
+          "height": 1100
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/viewer.jpg",
+          "width": 506,
+          "height": 1100
+        },
+        {
+          "imageURL": "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/backup.jpg",
+          "width": 506,
+          "height": 1100
+        }
+      ],
+      "versions": [
+        {
+          "version": "1.1.0",
+          "buildVersion": "1",
+          "date": "2026-12-26T03:00:24Z",
+          "localizedDescription": "- Files keeps uploads from your iPhone and your PC apart. Tap Everything to see them together. Needs Perch 0.9.\n- Starts faster and scrolls more smoothly with thousands of photos.\n- Sends four photos at a time, and carries on by itself after a short gap in the connection.\n- Slows down when the iPhone gets hot, and copes better when it is nearly full.\n- Tells you when your server or the app needs an update, so the two keep working together.",
+          "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.1.0/Perch.ipa",
+          "size": 888657,
+          "minOSVersion": "17.0",
+          "sha256": "c413e727b8983db4415c9e383a9fe285cd0e0c7e15e54d0d285c863202245a6b"
+        },
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-26T01:03:37Z",
+          "localizedDescription": "- First version: automatic backup of your photos to your own Perch, a library to browse them, links and Files.",
+          "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.0.0/Perch.ipa",
+          "size": 848127,
+          "minOSVersion": "17.0",
+          "sha256": "1d8082129881b42f55aceee7b8059b41830de116a219a4b371dcb5a09b64e860"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSPhotoLibraryUsageDescription": "Perch shows your photos and backs them up to your own server.",
+          "NSPhotoLibraryAddUsageDescription": "Perch saves photos from your server to this iPhone.",
+          "NSLocalNetworkUsageDescription": "At home, Perch can send photos straight to your server, which is much faster."
+        }
+      },
+      "version": "1.1.0",
+      "versionDate": "2026-12-26T03:00:24Z",
+      "versionDescription": "- Files keeps uploads from your iPhone and your PC apart. Tap Everything to see them together. Needs Perch 0.9.\n- Starts faster and scrolls more smoothly with thousands of photos.\n- Sends four photos at a time, and carries on by itself after a short gap in the connection.\n- Slows down when the iPhone gets hot, and copes better when it is nearly full.\n- Tells you when your server or the app needs an update, so the two keep working together.",
+      "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.1.0/Perch.ipa",
+      "size": 888657,
+      "screenshotURLs": [
+        "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/photos.jpg",
+        "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/viewer.jpg",
+        "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/backup.jpg"
+      ]
+    }
+  ],
+  "news": []
+}
