@@ -127,4 +127,38 @@ final class PerchUITests: XCTestCase {
         need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 30)
         shot("14-end")
     }
+
+    /// Run after the server got 20,000 photos: does the app stay quick?
+    func testManyPhotos() throws {
+        app.launchArguments = ["-onlyBySystem", "YES"]
+        app.launch()
+        let photo = app.buttons["photo"].firstMatch
+        need(photo, 30)
+        tab("Backup")
+        need(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '20,0' OR value CONTAINS '20,0'")).firstMatch, 90) // all of them have been listed
+        sleep(5) // the list is kept for next time
+        app.terminate()
+
+        let start = Date()
+        app.launch()
+        need(photo, 30)
+        let ready = Date().timeIntervalSince(start)
+        shot("20-many")
+        let scroll = Date()
+        for _ in 0..<12 { app.swipeUp(velocity: .fast) }
+        let scrolled = Date().timeIntervalSince(scroll)
+        shot("21-many-scrolled")
+        need(photo)
+        let open = Date()
+        app.buttons.matching(identifier: "photo").element(boundBy: 6).tap()
+        need(app.buttons["Copy link"])
+        let opened = Date().timeIntervalSince(open)
+        shot("22-many-viewer")
+        try? "20,000 photos: shown after \(ready) s, 12 swipes in \(scrolled) s, opened in \(opened) s".write(toFile: "/tmp/perch-shots/many.txt", atomically: true, encoding: .utf8)
+        XCTAssertLessThan(ready, 12)
+        XCTAssertLessThan(scrolled, 40)
+        XCTAssertLessThan(opened, 8)
+        app.buttons["Close"].tap()
+        need(photo)
+    }
 }

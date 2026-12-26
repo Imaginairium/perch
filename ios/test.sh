@@ -49,11 +49,17 @@ for f in "$work"/media/*; do [ "$(basename "$f")" = scene1.jpg ] || add "$f"; do
   node ios/check.mjs "$work" away >"$work/away.log" 2>&1) &
 adder=$!
 code=0
-xcodebuild test-without-building -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1 || code=$?
+walk() { xcodebuild test-without-building -project ios/Perch.xcodeproj -scheme Perch -destination "id=$phone" -derivedDataPath "$work/build" "-only-testing:PerchUITests/PerchUITests/$1" CODE_SIGN_IDENTITY=- >"$work/xcode.log" 2>&1; }
+walk testEverything || code=$?
 kill $adder 2>/dev/null || true
 grep -E "error:|warning: .*swift|Test Case|\*\* " "$work/xcode.log" | sort -u | head -60 || true
 xcrun simctl spawn "$phone" log show --last 6m --style compact --predicate 'process == "Perch" AND messageType == fault' 2>/dev/null | tail -15 || true
 cat "$work/away.log" || code=1
 grep -q "arrived late.jpg" "$work/away.log" || code=1
 node ios/check.mjs "$work" || code=1
+
+node ios/many.mjs "$work/data" 20000
+walk testManyPhotos || code=$?
+grep -E "error:|Test Case|\*\* " "$work/xcode.log" | sort -u | head -30 || true
+cat "$shots/many.txt" || code=1
 exit $code

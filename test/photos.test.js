@@ -55,7 +55,11 @@ test('a phone signs in once and can be signed out from the site', async () => {
   token = 'nope';
   assert.equal((await call('GET', '/api/photos')).status, 401);
   token = phone.token;
-  assert.equal((await call('GET', '/api/me')).state, 'in');
+  const me = await call('GET', '/api/me');
+  assert.equal(me.state, 'in');
+  // The app compares both to say which of the two needs an update.
+  assert.match(me.version, /^\d+\.\d+\.\d+$/);
+  assert.match(me.oldestApp, /^\d+\.\d+\.\d+$/);
   const nonce = 'a-nonce-from-the-phone';
   assert.equal((await call('GET', `/api/hello?device=${phone.id}&nonce=${nonce}`)).proof, createHmac('sha256', sha(phone.token)).update(nonce).digest('hex'));
   const extra = await (await at({ password: 'correct horse' })).json();

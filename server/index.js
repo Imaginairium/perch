@@ -21,6 +21,9 @@ import { lockedPage, messagePage, oembed, sharePage, wantsEmbed } from './pages.
 
 const root = path.join(import.meta.dirname, '..');
 const { version } = JSON.parse(readFileSync(path.join(root, 'package.json')));
+/* The app and the site update separately. Older versions of the iPhone app than this ask for an update.
+   Raise it only when something they rely on had to change: test/photos.test.js shows what that is. */
+const OLDEST_APP = '1.0.0';
 /* What the sign-in page may know, so it matches your theme. */
 const PUBLIC_LOOK = ['siteName', 'accent', 'theme', 'bgColor', 'panelColor', 'textColor', 'font', 'corners', 'motion'];
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'warn' }, requestTimeout: 0, routerOptions: { maxParamLength: 200 } });
@@ -88,7 +91,7 @@ app.get('/api/me', (req) => {
   return {
     state: !auth.hasPassword() ? 'setup' : owner ? 'in' : 'out',
     settings: owner ? s : Object.fromEntries(PUBLIC_LOOK.map((k) => [k, s[k]])),
-    ...(owner && { version, defaults: DEFAULTS, photos: photos.totals().photos > 0 || auth.listDevices().length > 0 }),
+    ...(owner && { version, oldestApp: OLDEST_APP, defaults: DEFAULTS, photos: photos.totals().photos > 0 || auth.listDevices().length > 0 }),
     base: baseUrl(req),
   };
 });

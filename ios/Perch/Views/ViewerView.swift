@@ -31,6 +31,7 @@ struct ViewerView: View {
     @State private var current: String
     @State private var chrome = true
     @State private var info = false
+    @State private var stamp = 0
     @State private var deleting = false
     @State private var busy: String?
     @State private var sharing: Sharing?
@@ -58,7 +59,7 @@ struct ViewerView: View {
 
     var body: some View {
         NavigationStack {
-            Pager(items: items, current: $current) { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } }
+            Pager(items: items, stamp: stamp, current: $current) { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } }
                 .ignoresSafeArea()
                 .background(chrome ? Color(.systemBackground) : .black, ignoresSafeAreaEdges: .all)
                 .navigationBarTitleDisplayMode(.inline)
@@ -110,11 +111,13 @@ struct ViewerView: View {
         if case .photo(var i) = items[at], i.asset != nil, let p = media?.remote { // the phone's copy went, Perch still has it
             i.asset = nil; i.remote = p; i.outdated = false
             items[at] = .photo(i)
+            stamp += 1
             return
         }
         if items.count == 1 { return dismiss() }
         let next = items[at + 1 < items.count ? at + 1 : at - 1].id
         items.remove(at: at)
+        stamp += 1
         current = next
     }
     private func link(_ m: Media) {
@@ -183,6 +186,8 @@ struct InfoView: View {
 /// Swipes between any number of photos. Only the pages next to the current one exist.
 struct Pager: UIViewControllerRepresentable {
     let items: [Media]
+    /// Goes up when the list changes, which is quicker to compare than thousands of photos.
+    let stamp: Int
     @Binding var current: String
     let onTap: () -> Void
 
@@ -203,7 +208,7 @@ struct Pager: UIViewControllerRepresentable {
         var parent: Pager
         private var at: [String: Int] = [:]
         init(_ p: Pager) { parent = p; super.init(); index() }
-        func take(_ p: Pager) { let same = p.items == parent.items; parent = p; if !same { index() } }
+        func take(_ p: Pager) { let same = p.stamp == parent.stamp; parent = p; if !same { index() } }
         private func index() { at = Dictionary(parent.items.enumerated().map { ($1.id, $0) }) { a, _ in a } }
         func page(_ i: Int) -> PageController? { parent.items.indices.contains(i) ? PageController(parent.items[i]) { [weak self] in self?.parent.onTap() } : nil }
         func show(_ c: UIPageViewController) {
@@ -296,7 +301,7 @@ final class PageController: UIViewController, UIScrollViewDelegate {
                 let o = PHVideoRequestOptions()
                 o.isNetworkAccessAllowed = true
                 o.deliveryMode = .automatic
-                item = await withCheckedContinuation { done in PHImageManager.default().requestPlayerItem(forVideo: a, options: o) { i, _ in done.resume(returning: i) } }
+                item = await once { done in PHImageManager.default().requestPlayerItem(forVideo: a, options: o) { i, _ in done(i) } }
             } else if let path = media.fullPath {
                 let api = Session.shared.api
                 item = AVPlayerItem(asset: AVURLAsset(url: api.url(path), options: ["AVURLAssetHTTPHeaderFieldsKey": api.headers]))
@@ -325,16 +330,13 @@ final class PageController: UIViewController, UIScrollViewDelegate {
             let o = PHLivePhotoRequestOptions()
             o.isNetworkAccessAllowed = true
             o.deliveryMode = .highQualityFormat
-            photo = await withCheckedContinuation { done in PHImageManager.default().requestLivePhoto(for: a, targetSize: CGSize(width: 2400, height: 2400), contentMode: .aspectFit, options: o) { p, _ in done.resume(returning: p) } }
+            photo = await once { done in PHImageManager.default().requestLivePhoto(for: a, targetSize: CGSize(width: 2400, height: 2400), contentMode: .aspectFit, options: o) { p, _ in done(p) } }
         } else if let p = media.remote {
             try? await Task.sleep(for: .seconds(0.7)) // not while someone is flicking past
             guard visible, let still = try? await Pictures.shared.download(p, role: nil), let clip = try? await Pictures.shared.download(p, role: "live") else { return }
-            photo = await withCheckedContinuation { done in
-                var said = false
+            photo = await once { done in
                 PHLivePhoto.request(withResourceFileURLs: [still, clip], placeholderImage: nil, targetSize: .zero, contentMode: .aspectFit) { p, info in
-                    if said || (info[PHLivePhotoInfoIsDegradedKey] as? Bool) == true { return }
-                    said = true
-                    done.resume(returning: p)
+                    if (info[PHLivePhotoInfoIsDegradedKey] as? Bool) != true { done(p) }
                 }
             }
             for f in [still, clip] { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
@@ -358,4 +360,16 @@ final class PageController: UIViewController, UIScrollViewDelegate {
         scroll.zoom(to: CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height), animated: true)
     }
     func viewForZooming(in s: UIScrollView) -> UIView? { media.isVideo ? nil : picture }
+}
+
+/// Waits for the first answer. iOS sometimes calls back more than once, which would otherwise crash the app.
+func once<T>(_ ask: (@escaping (T?) -> Void) -> Void) async -> T? {
+    await withCheckedContinuation { go in
+        let lock = NSLock()
+        var said = false
+        ask { value in
+            let first = lock.withLock { defer { said = true }; return !said }
+            if first { go.resume(returning: value) }
+        }
+    }
 }

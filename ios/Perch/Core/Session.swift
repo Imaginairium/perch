@@ -14,6 +14,9 @@ import SwiftUI
     private(set) var online = true
     private(set) var metered = false
     var notice: String?
+    /// Set when the app and the server are too far apart. Backup waits until one of them is updated.
+    private(set) var advice: String?
+    private(set) var serverVersion: String?
 
     private let monitor = NWPathMonitor()
     private init() {
@@ -78,7 +81,7 @@ import SwiftUI
                 let _: Me = try await api.call("GET", "/api/me", timeout: 12) // is this a Perch at all, before the password goes there
                 let d: Device
                 do { d = try await api.call("POST", "/api/devices", ["password": password, "name": UIDevice.current.name]) } catch let e as PerchError where e.status == 404 {
-                    throw PerchError(status: 404, message: "Your Perch is older than this app. Press Update in Dockge, then try again.")
+                    throw PerchError(status: 404, message: "Your Perch needs an update for this app. Press Update in Dockge, then try again.")
                 }
                 account = Account(address: url, token: d.token, device: d.id, home: nil)
                 Vault.save(account)
@@ -93,6 +96,10 @@ import SwiftUI
         guard account != nil, let me: Me = try? await api.call("GET", "/api/me") else { return }
         if me.state != "in" { return NotificationCenter.default.post(name: .signedOut, object: nil) }
         site = me.settings
+        serverVersion = me.version
+        let before = advice
+        advice = Versions.advice(me)
+        if before != nil, advice == nil { Backup.shared.start() }
         UserDefaults.standard.set(try? JSONEncoder().encode(site), forKey: "site")
     }
     func signOut() async {
