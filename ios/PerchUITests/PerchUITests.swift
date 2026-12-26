@@ -122,7 +122,9 @@ final class PerchUITests: XCTestCase {
         app.buttons["Dark"].tap()
         sleep(1)
         shot("17-settings-dark")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS 'About Perch'")).firstMatch.tap()
+        let about = app.buttons.matching(NSPredicate(format: "label CONTAINS 'About Perch'")).firstMatch
+        about.tap()
+        if !app.staticTexts["Imaginairium/perch"].waitForExistence(timeout: 8), about.exists { about.tap() } // a slow Mac may still be fading to dark
         need(app.staticTexts["Imaginairium/perch"])
         shot("18-about-dark")
         app.navigationBars.buttons.firstMatch.tap()

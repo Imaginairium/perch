@@ -10,7 +10,7 @@ enum Look: String, CaseIterable, Identifiable {
         let look = UserDefaults.standard.string(forKey: "look").flatMap(Look.init) ?? .auto
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for w in scene.windows where w.overrideUserInterfaceStyle != look.style {
-                if animated { UIView.transition(with: w, duration: 0.3, options: .transitionCrossDissolve) { w.overrideUserInterfaceStyle = look.style } } else { w.overrideUserInterfaceStyle = look.style }
+                if animated { UIView.transition(with: w, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction]) { w.overrideUserInterfaceStyle = look.style } } else { w.overrideUserInterfaceStyle = look.style }
             }
         }
     }
