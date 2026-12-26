@@ -37,11 +37,11 @@ The answer has an `error` field with a sentence you can show to people.
 
 | Status | Meaning |
 |---|---|
-| 400 | No file was sent, it looks damaged, or the address doesn't work |
+| 400 | No file was sent, or the address doesn't work |
 | 401 | Wrong upload key |
 | 409 | That short link ending is taken |
 | 413 | The file is over the size limit in Settings |
-| 415 | Not a kind of file Perch can show |
+| 415 | Not a kind of file Perch can show, or it looks damaged |
 | 507 | The server's disk is almost full, so nothing was saved |
 
 The other addresses under `/api` belong to the site and the iPhone app, and may change in any version.
