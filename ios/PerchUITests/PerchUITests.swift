@@ -93,7 +93,7 @@ final class PerchUITests: XCTestCase {
         tab("Files")
         need(app.navigationBars["Files"])
         sleep(2)
-        let fromPC = app.staticTexts["from-the-pc"], ours = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'IMG_'")).firstMatch
+        let fromPC = app.staticTexts["from-the-pc"], ours = app.staticTexts["big"]
         need(ours)
         XCTAssertFalse(fromPC.exists)
         shot("09-files")
@@ -173,8 +173,9 @@ final class PerchUITests: XCTestCase {
         let scrolled = Date().timeIntervalSince(scroll)
         shot("21-many-scrolled")
         need(photo)
+        let onScreen = app.buttons.matching(identifier: "photo").allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 200 } // some that scrolled away are still listed
         let open = Date()
-        app.buttons.matching(identifier: "photo").element(boundBy: 6).tap()
+        try XCTUnwrap(onScreen).tap()
         need(app.buttons["Copy link"])
         let opened = Date().timeIntervalSince(open)
         shot("22-many-viewer")
