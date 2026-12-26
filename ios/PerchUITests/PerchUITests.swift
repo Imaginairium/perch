@@ -90,6 +90,41 @@ final class PerchUITests: XCTestCase {
         for _ in 0..<4 where app.navigationBars["Info"].exists { app.swipeDown(velocity: .fast); sleep(1) }
         app.buttons["Close"].tap()
 
+        app.buttons["Months"].tap()
+        sleep(1)
+        shot("15-months")
+        app.buttons["All"].tap()
+        tab("Collections")
+        let videos = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Videos'")).firstMatch
+        need(videos)
+        shot("16-collections")
+        videos.tap()
+        need(app.buttons["photo"].firstMatch)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        tab("Backup")
+        app.buttons["Settings"].tap()
+        need(app.buttons["Dark"])
+        app.buttons["Dark"].tap()
+        sleep(1)
+        shot("17-settings-dark")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'About Perch'")).firstMatch.tap()
+        need(app.staticTexts["Imaginairium/perch"])
+        shot("18-about-dark")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+        sleep(1)
+        shot("19-backup-dark")
+        app.terminate()
+        app.launch() // the choice is kept
+        need(app.buttons["photo"].firstMatch, 30)
+        sleep(1)
+        shot("20-photos-dark")
+        tab("Backup")
+        app.buttons["Settings"].tap()
+        app.buttons["Automatic"].tap()
+        app.buttons["Done"].tap()
+
         tab("Files")
         need(app.navigationBars["Files"])
         sleep(2)
@@ -158,7 +193,6 @@ final class PerchUITests: XCTestCase {
         let few = Date().timeIntervalSince(before) // starting with a handful of photos, on this Mac
         tab("Backup")
         sleep(5)
-        app.swipeUp()
         need(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '20,0' OR value CONTAINS '20,0'")).firstMatch, 90) // all of them have been listed
         sleep(5) // the list is kept for next time
         app.terminate()
@@ -167,7 +201,7 @@ final class PerchUITests: XCTestCase {
         app.launch()
         need(photo, 30)
         let ready = Date().timeIntervalSince(start)
-        shot("20-many")
+        shot("24-many")
         let scroll = Date()
         for _ in 0..<12 { app.swipeUp(velocity: .fast) }
         let scrolled = Date().timeIntervalSince(scroll)

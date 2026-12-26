@@ -20,39 +20,104 @@ struct Item: Identifiable, Hashable {
 }
 struct Month: Identifiable, Equatable { var id: Int; var title: String; var items: [Item] }
 
+/// One line of the grid. Working these out ahead keeps scrolling smooth, however many photos there are.
+struct Row: Identifiable, Equatable {
+    enum Kind: Equatable { case day(String, Int), mosaic, line }
+    let id: String
+    let kind: Kind
+    let items: [Item]
+
+    static func dayID(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return "day\(c.year! * 10000 + c.month! * 100 + c.day!)"
+    }
+    /// A heading for each day, then its photos. With three in a row, a day opens with a big one.
+    static func layout(_ items: [Item], _ n: Int) -> [Row] {
+        let calendar = Calendar.current
+        let year = calendar.component(.year, from: .now)
+        var rows: [Row] = []
+        var from = 0
+        while from < items.count {
+            let date = items[from].date
+            let bounds = calendar.dateInterval(of: .day, for: date)
+            var to = from + 1
+            while to < items.count, let b = bounds, items[to].date >= b.start { to += 1 }
+            let title = calendar.isDateInToday(date) ? "Today" : calendar.isDateInYesterday(date) ? "Yesterday"
+                : calendar.component(.year, from: date) == year ? date.formatted(.dateTime.weekday(.wide).day().month(.wide)) : date.formatted(.dateTime.day().month(.wide).year())
+            let day = Array(items[from..<to])
+            rows.append(Row(id: dayID(date), kind: .day(title, day.count), items: day))
+            var at = 0
+            if n == 3, day.count >= 3 { rows.append(Row(id: "big \(day[0].id)", kind: .mosaic, items: Array(day[0..<3]))); at = 3 }
+            while at < day.count {
+                let end = min(at + n, day.count)
+                rows.append(Row(id: "row \(day[at].id)", kind: .line, items: Array(day[at..<end])))
+                at = end
+            }
+            from = to
+        }
+        return rows
+    }
+}
+
+/// Groups that fill themselves.
 enum Filter: String, CaseIterable, Identifiable {
-    case all = "All photos", favorites = "Favorites", videos = "Videos", live = "Live Photos", waiting = "Not backed up", cloud = "Only in Perch"
+    case favorites = "Favorites", videos = "Videos", live = "Live Photos", screenshots = "Screenshots", panoramas = "Panoramas", gifs = "GIFs"
+    case cloud = "Only in Perch", waiting = "Not backed up", shared = "Shared with a link"
+    static let albums: [Filter] = [.favorites, .videos, .live, .screenshots, .panoramas, .gifs]
+    static let lists: [Filter] = [.cloud, .waiting, .shared]
     var id: String { rawValue }
     var symbol: String {
         switch self {
-        case .all: "photo.on.rectangle"
         case .favorites: "heart"
         case .videos: "video"
         case .live: "livephoto"
+        case .screenshots: "camera.viewfinder"
+        case .panoramas: "pano"
+        case .gifs: "square.stack.3d.forward.dottedline"
         case .waiting: "icloud.and.arrow.up"
         case .cloud: "cloud"
+        case .shared: "link"
         }
     }
     func takes(_ i: Item) -> Bool {
         switch self {
-        case .all: true
         case .favorites: i.isFavorite
         case .videos: i.isVideo
         case .live: i.isLivePhoto
+        case .screenshots: i.asset.map { $0.mediaSubtypes.contains(.photoScreenshot) } ?? (i.remote.map { $0.ext == "png" && $0.name.hasPrefix("IMG_") } ?? false)
+        case .panoramas: i.asset.map { $0.mediaSubtypes.contains(.photoPanorama) } ?? (i.remote.map { $0.kind == "image" && $0.h > 0 && Double($0.w) / Double($0.h) > 2.5 } ?? false)
+        case .gifs: i.remote?.kind == "gif" || i.asset?.playbackStyle == .imageAnimated
         case .waiting: i.asset != nil && !i.isBackedUp
         case .cloud: i.asset == nil
+        case .shared: i.remote?.shared != nil
         }
     }
 }
+struct Shelf { var count = 0; var cover: Item? }
+/// Photos from today's date in an earlier year.
+struct Memory: Identifiable { var id: Int; var items: [Item] }
 
 /// The phone's camera roll and the server's list, side by side.
 @MainActor @Observable final class Library: NSObject, PHPhotoLibraryChangeObserver {
     static let shared = Library()
 
     private(set) var access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    /// Every photo, newest first. Views look at the version, because comparing thousands of photos takes time.
+    @ObservationIgnored private(set) var all: [Item] = []
+    private(set) var version = 0
     private(set) var months: [Month] = []
+    private(set) var shelves: [Filter: Shelf] = [:]
+    private(set) var memories: [Memory] = []
+    private(set) var phoneCount = 0
+    private(set) var phoneSafe = 0
+    private(set) var phoneVideos = 0
+    private(set) var safeVideos = 0
+    /// How much of this iPhone is in Perch, from 0 to 1. Videos only count when they are backed up too.
+    func safePart(videos: Bool) -> Double? {
+        let all = phoneCount - (videos ? 0 : phoneVideos), safe = phoneSafe - (videos ? 0 : safeVideos)
+        return all > 0 ? Double(safe) / Double(all) : nil
+    }
     private(set) var loaded = false
-    var filter = Filter.all { didSet { rebuild(now: true) } }
 
     @ObservationIgnored private(set) var assets = PHFetchResult<PHAsset>()
     @ObservationIgnored private(set) var remote: [String: RemotePhoto] = [:]
@@ -192,13 +257,13 @@ enum Filter: String, CaseIterable, Identifiable {
             if !now { try? await Task.sleep(for: .seconds(remote.count + assets.count > 5000 ? 3 : 1)) }
             if Task.isCancelled { return }
             missed = false // whatever changes from here on needs another round
-            let (a, r, k, f, old) = (assets, remote, known, filter, months)
+            let (a, r, k, old) = (assets, remote, known, all)
             let before = inPerch
             let next = await Task.detached(priority: .userInitiated) {
                 let alive = r.values.filter(\.isLive)
-                let built = Self.build(a, r, k, f)
+                let built = Self.build(a, r, k)
                 let there = alive.map { Item(id: $0.id, remote: $0) }.sorted { $0.date > $1.date }
-                return (months: built == old ? nil : built, there: there == before ? nil : there, count: alive.count, bytes: alive.reduce(Int64(0)) { $0 + $1.allBytes },
+                return (built: built == old ? nil : Self.sort(built), there: there == before ? nil : there, count: alive.count, bytes: alive.reduce(Int64(0)) { $0 + $1.allBytes },
                         trash: r.values.filter { $0.deleted != nil && !$0.purged }.sorted { $0.deleted! > $1.deleted! })
             }.value
             if mine != round { return } // a newer one took over
@@ -207,43 +272,67 @@ enum Filter: String, CaseIterable, Identifiable {
             if let t = next.there { inPerch = t; inPerchVersion += 1 }
             remoteBytes = next.bytes
             if trash != next.trash { trash = next.trash }
-            if let m = next.months {
+            if let b = next.built {
+                all = b.all
                 // Working out where thousands of tiles move to would make scrolling stutter.
-                if next.count + a.count < 3000 { withAnimation(.snappy(duration: 0.35)) { months = m } } else { months = m }
+                withAnimation(b.all.count < 3000 ? .snappy(duration: 0.35) : nil) {
+                    version += 1
+                    months = b.months
+                    shelves = b.shelves
+                    memories = b.memories
+                    phoneCount = b.phone
+                    phoneSafe = b.safe
+                    phoneVideos = b.videos
+                    safeVideos = b.safeVideos
+                }
             }
             loaded = true
             if missed { rebuild() }
         }
     }
-    private nonisolated static func build(_ assets: PHFetchResult<PHAsset>, _ remote: [String: RemotePhoto], _ known: [String: (id: String, modified: Int64)], _ filter: Filter) -> [Month] {
+    private nonisolated static func build(_ assets: PHFetchResult<PHAsset>, _ remote: [String: RemotePhoto], _ known: [String: (id: String, modified: Int64)]) -> [Item] {
         var here = Set<String>()
         var list: [Item] = []
-        list.reserveCapacity(assets.count)
+        list.reserveCapacity(assets.count + remote.count)
         assets.enumerateObjects { asset, _, _ in
             let k = known[asset.localIdentifier]
             let p = k.flatMap { remote[$0.id] }
             if let p { here.insert(p.id) }
             let live = p?.isLive == true ? p : nil
-            let item = Item(id: asset.localIdentifier, asset: asset, remote: live, outdated: live != nil && k!.modified != asset.changedAt)
-            if filter.takes(item) { list.append(item) }
+            list.append(Item(id: asset.localIdentifier, asset: asset, remote: live, outdated: live != nil && k!.modified != asset.changedAt))
         }
-        for p in remote.values where p.isLive && !here.contains(p.id) {
-            let item = Item(id: p.id, remote: p)
-            if filter.takes(item) { list.append(item) }
-        }
-        let dated = list.map { ($0, $0.date) }.sorted { $0.1 > $1.1 }
+        for p in remote.values where p.isLive && !here.contains(p.id) { list.append(Item(id: p.id, remote: p)) }
+        return list.map { ($0, $0.date) }.sorted { $0.1 == $1.1 ? $0.0.id < $1.0.id : $0.1 > $1.1 }.map(\.0)
+    }
+    private struct Sorted { var all: [Item]; var months: [Month] = []; var shelves: [Filter: Shelf] = [:]; var memories: [Memory] = []; var phone = 0; var safe = 0; var videos = 0; var safeVideos = 0 }
+    /// Everything the pages show, worked out in one pass.
+    private nonisolated static func sort(_ all: [Item]) -> Sorted {
+        var out = Sorted(all: all)
         let calendar = Calendar.current
-        let year = calendar.component(.year, from: .now)
-        var months: [Month] = []
+        let today = calendar.dateComponents([.year, .month, .day], from: .now)
         var bounds: DateInterval?
-        for (item, date) in dated {
-            if let b = bounds, b.contains(date), date < b.end { months[months.count - 1].items.append(item); continue }
-            bounds = calendar.dateInterval(of: .month, for: date)
-            let c = calendar.dateComponents([.year, .month], from: date)
-            let title = c.year == year ? date.formatted(.dateTime.month(.wide)) : date.formatted(.dateTime.month(.wide).year())
-            months.append(Month(id: c.year! * 100 + c.month!, title: title, items: [item]))
+        for item in all {
+            let date = item.date
+            if item.asset != nil {
+                let safe = item.isBackedUp ? 1 : 0
+                out.phone += 1
+                out.safe += safe
+                if item.isVideo { out.videos += 1; out.safeVideos += safe }
+            }
+            for f in Filter.allCases where f.takes(item) {
+                out.shelves[f, default: Shelf(cover: item)].count += 1
+            }
+            if let b = bounds, date >= b.start, date < b.end { out.months[out.months.count - 1].items.append(item) } else {
+                bounds = calendar.dateInterval(of: .month, for: date)
+                let c = calendar.dateComponents([.year, .month], from: date)
+                out.months.append(Month(id: c.year! * 100 + c.month!, title: date.formatted(.dateTime.month(.wide).year()), items: [item]))
+            }
+            if out.months.last!.id % 100 == today.month, calendar.component(.day, from: date) == today.day {
+                let ago = today.year! - out.months.last!.id / 100
+                if ago > 0 { if out.memories.last?.id == ago { out.memories[out.memories.count - 1].items.append(item) } else { out.memories.append(Memory(id: ago, items: [item])) } }
+            }
         }
-        return months
+        return out
     }
 
     // MARK: Changes you make

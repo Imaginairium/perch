@@ -64,10 +64,11 @@ struct FilesView: View {
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 12), count: n), spacing: 16) {
                         ForEach(shown) { m in
-                            Button { open = Opened(id: m.id, items: shown) } label: { card(m, side) }.buttonStyle(Press()).contextMenu { menu(m) }
+                            card(m, side).contextMenu { menu(m) }
                         }
                     }
                     .padding(16)
+                    if !shown.isEmpty { Text("\(counted(shown.count, "file")), \(shown.reduce(Int64(0)) { $0 + ($1.file?.size ?? $1.remote?.allBytes ?? 0) }.bytes)").font(.footnote).foregroundStyle(.secondary).padding(.bottom, 20) }
                     if shown.isEmpty, files.sending.isEmpty { empty.padding(.top, 60) }
                 }
                 .refreshable { await files.refresh(); try? await library.sync() }
@@ -128,7 +129,8 @@ struct FilesView: View {
         let kind = m.file?.kind ?? m.remote?.kind ?? "image"
         let locked = m.file?.locked ?? false
         return VStack(alignment: .leading, spacing: 6) {
-            Thumb(media: m, side: side).clipShape(.rect(cornerRadius: 16)).source(m.id, space)
+            Button { open = Opened(id: m.id, items: shown) } label: {
+                Thumb(media: m, side: side, height: side * 0.75).clipShape(.rect(cornerRadius: 18))
                 .overlay(alignment: .bottomTrailing) {
                     HStack(spacing: 5) {
                         if m.isFavorite { Image(systemName: "heart.fill") }
@@ -139,8 +141,23 @@ struct FilesView: View {
                     .font(.caption2.bold()).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 4)
                     .background(.black.opacity(m.isFavorite || locked || kind != "image" ? 0.55 : 0), in: .capsule).padding(8)
                 }
-            Text(m.file?.name ?? m.remote?.name ?? "").font(.subheadline.weight(.medium)).lineLimit(1)
-            Text("\((m.file?.size ?? m.remote?.allBytes ?? 0).bytes), \(m.date.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .buttonStyle(Press()).source(m.id, space).accessibilityLabel(m.file?.name ?? m.remote?.name ?? "File").accessibilityIdentifier("file")
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(m.file?.name ?? m.remote?.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 4) {
+                        if canSplit { Image(systemName: m.file?.source == "pc" ? "desktopcomputer" : "iphone").accessibilityLabel(m.file?.source == "pc" ? "From your PC" : "From your iPhone") }
+                        Text(m.date.formatted(.relative(presentation: .named))).lineLimit(1)
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if let f = m.file {
+                    Button { copy(Session.shared.link(f)) } label: { Image(systemName: "link").font(.subheadline.bold()).frame(width: 38, height: 38).background(Session.shared.tint.opacity(0.14), in: .circle) }
+                        .buttonStyle(.plain).foregroundStyle(Session.shared.tint).accessibilityLabel("Copy link to \(f.name)")
+                }
+            }
         }
         .frame(width: side)
     }

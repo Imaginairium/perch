@@ -49,7 +49,7 @@ struct ViewerView: View {
         case .file(let f): return .file(files.items.first { $0.id == f.id } ?? f)
         case .photo(var i):
             let p = i.asset.flatMap { library.photo(for: $0) } ?? i.remote.flatMap { library.remote[$0.id] }
-            _ = library.months // look again when the library changes
+            _ = library.version // look again when the library changes
             if let a = i.asset { i.asset = PHAsset.fetchAssets(withLocalIdentifiers: [a.localIdentifier], options: nil).firstObject ?? a }
             i.remote = p?.isLive == true ? p : nil
             i.outdated = i.asset.map { a in i.remote != nil && library.known[a.localIdentifier]?.modified != a.changedAt } ?? false
@@ -61,17 +61,34 @@ struct ViewerView: View {
         NavigationStack {
             Pager(items: items, stamp: stamp, current: $current) { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } }
                 .ignoresSafeArea()
-                .background(chrome ? Color(.systemBackground) : .black, ignoresSafeAreaEdges: .all)
+                .background(.black, ignoresSafeAreaEdges: .all)
+                .overlay(alignment: .top) { if chrome, let media { marks(media).transition(.opacity) } }
+                .overlay(alignment: .bottom) { if chrome, items.count > 1, media?.isVideo != true { Filmstrip(items: items, stamp: stamp, current: $current).padding(.bottom, 10).transition(.opacity) } }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { if let media { bar(media) } }
                 .toolbar(chrome ? .visible : .hidden, for: .navigationBar, .bottomBar)
                 .statusBarHidden(!chrome)
         }
+        .preferredColorScheme(.dark)
         .tint(Session.shared.tint)
         .overlay { if let busy { Working(text: busy) } }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 70) }
         .sheet(isPresented: $info) { if let media { InfoView(media: media).presentationDetents([.medium, .large]) } }
         .sheet(item: $sharing) { ShareSheet(things: $0.things).presentationDetents([.medium, .large]) }
+    }
+
+    /// What kind of photo this is, and whether it is safe.
+    private func marks(_ m: Media) -> some View {
+        HStack {
+            if m.item?.isLivePhoto == true { mark("Live", "livephoto") }
+            if m.isGif { mark("GIF", "square.stack.3d.forward.dottedline") }
+            Spacer()
+            if let i = m.item { i.isBackedUp ? mark("In Perch", "checkmark.icloud") : mark("Not backed up", "icloud.slash") }
+        }
+        .padding(.horizontal, 14).padding(.top, 8).allowsHitTesting(false)
+    }
+    private func mark(_ t: String, _ symbol: String) -> some View {
+        Label(t, systemImage: symbol).font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.55), in: .capsule)
     }
 
     @ToolbarContentBuilder private func bar(_ m: Media) -> some ToolbarContent {
@@ -86,7 +103,7 @@ struct ViewerView: View {
         ToolbarItemGroup(placement: .bottomBar) {
             Button("Share", systemImage: "square.and.arrow.up") { share(m) }
             Spacer()
-            Button("Copy link", systemImage: "link") { link(m) }
+            Button { link(m) } label: { Label("Copy link", systemImage: "link").labelStyle(.titleAndIcon).font(.subheadline.bold()) }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
             Spacer()
             Button(m.isFavorite ? "Remove from favorites" : "Favorite", systemImage: m.isFavorite ? "heart.fill" : "heart") {
                 Task {
@@ -180,6 +197,41 @@ struct InfoView: View {
         .onAppear { name = media.file?.name ?? "" }
     }
     private func row(_ t: String, _ v: String) -> some View { LabeledContent(t) { Text(v).textSelection(.enabled) } }
+}
+
+/// The photos next to this one. Tap one, or slide along to leaf through quickly.
+struct Filmstrip: View {
+    let items: [Media]
+    let stamp: Int
+    @Binding var current: String
+    @State private var at = 0
+    @State private var from: Int?
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(-7...7, id: \.self) { step in
+                let i = at + step
+                if items.indices.contains(i) {
+                    Thumb(media: items[i], side: step == 0 ? 50 : 30, height: 44).clipShape(.rect(cornerRadius: 7))
+                        .overlay { if step == 0 { RoundedRectangle(cornerRadius: 7).stroke(.white, lineWidth: 2) } }
+                        .padding(.horizontal, step == 0 ? 5 : 0).id(items[i].id)
+                        .onTapGesture { current = items[i].id }
+                } else { Color.clear.frame(width: 30, height: 44) }
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: 48).clipped().contentShape(.rect)
+        .gesture(DragGesture(minimumDistance: 8).onChanged { v in
+            if from == nil { from = at }
+            let to = min(max(from! - Int(v.translation.width / 22), 0), items.count - 1)
+            if to != at { at = to; current = items[to].id }
+        }.onEnded { _ in from = nil })
+        .sensoryFeedback(.selection, trigger: at)
+        .onChange(of: "\(current) \(stamp)", initial: true) {
+            if items.indices.contains(at), items[at].id == current { return }
+            // Nearly always the one next to it, so look there before going through everything.
+            if let near = [at + 1, at - 1].first(where: { items.indices.contains($0) && items[$0].id == current }) ?? items.firstIndex(where: { $0.id == current }) { withAnimation(.snappy(duration: 0.2)) { at = near } }
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 // MARK: Pages

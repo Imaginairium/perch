@@ -10,6 +10,7 @@ struct RootView: View {
             if session.account == nil { SignInView().transition(.opacity) } else {
                 TabView(selection: $tab) {
                     PhotosView().tabItem { Label("Photos", systemImage: "photo.on.rectangle.angled") }.tag("photos")
+                    CollectionsView().tabItem { Label("Collections", systemImage: "square.stack") }.tag("collections")
                     FilesView().tabItem { Label("Files", systemImage: "link") }.tag("files")
                     BackupView().tabItem { Label("Backup", systemImage: "arrow.triangle.2.circlepath.icloud") }.tag("backup")
                 }
@@ -17,6 +18,7 @@ struct RootView: View {
             }
         }
         .tint(session.tint)
+        .onAppear { Look.apply(animated: false) }
         .animation(.snappy, value: session.account == nil)
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 70) }
         .onOpenURL { url in // "Open in Perch" from another app

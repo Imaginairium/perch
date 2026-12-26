@@ -2,96 +2,230 @@ import Photos
 import SwiftUI
 
 struct PhotosView: View {
+    enum Scale: String, CaseIterable { case years = "Years", months = "Months", all = "All" }
     @State private var library = Library.shared
-    @State private var backup = Backup.shared
-    @AppStorage("columns") private var columns = 3
+    @State private var scale = Scale.all
+    @State private var goal: String?
+    @State private var settings = false
     @State private var picking = false
-    @State private var picked: Set<String> = []
-    @State private var open: Opened?
-    /// The list as it was when a photo was opened, so it is only put together once.
-    private struct Opened: Identifiable { let id: String; let items: [Media] }
-    @State private var deleting: [Item]?
-    @State private var busy: String?
-    @Namespace private var space
-
-    private var chosen: [Item] { library.months.lazy.flatMap(\.items).filter { picked.contains($0.id) } }
 
     var body: some View {
         NavigationStack {
             Group {
-                if library.months.isEmpty { empty } else { grid }
+                if library.all.isEmpty { empty } else if scale == .all {
+                    Gallery(source: .all, goal: $goal, picking: $picking) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("\(counted(library.all.count, "item")), \(library.remoteCount.formatted()) in Perch").font(.subheadline).foregroundStyle(.secondary)
+                            BackupStrip()
+                            if library.access == .limited { Limited() }
+                        }
+                    }
+                } else { covers }
             }
-            .navigationTitle(library.filter == .all ? "Photos" : library.filter.rawValue)
-            .toolbar { bar }
-            .toolbar(picking ? .hidden : .automatic, for: .tabBar)
-            .confirmationDialog("Delete", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { DeleteButtons(items: $0) { _ in stop() } } message: { DeleteButtons.explain($0) }
+            .navigationTitle("Photos")
+            .toolbar {
+                if !picking {
+                    ToolbarItem(placement: .topBarTrailing) { NavigationLink { SearchView() } label: { Label("Search", systemImage: "magnifyingglass") }.disabled(library.all.isEmpty) }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { settings = true } }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !library.all.isEmpty, !picking {
+                    Picker("Show", selection: $scale.animation(.snappy)) { ForEach(Scale.allCases, id: \.self) { Text($0.rawValue) } }
+                        .pickerStyle(.segmented).frame(width: 250).padding(4).background(.regularMaterial, in: .capsule).shadow(color: .black.opacity(0.14), radius: 10, y: 4).padding(.bottom, 10)
+                }
+            }
+            .sheet(isPresented: $settings) { SettingsView() }
         }
-        .fullScreenCover(item: $open) { o in
-            ViewerView(items: o.items, start: o.id).zoomed(o.id, space)
-        }
-        .overlay { if let busy { Working(text: busy) } }
-        .sensoryFeedback(.selection, trigger: picked.count)
     }
 
-    private var grid: some View {
-        GeometryReader { g in
-            let n = g.size.width > 700 ? columns + 3 : columns
-            let side = (g.size.width - CGFloat(n - 1) * 2) / CGFloat(n)
-            ScrollView {
-                if library.access == .limited { Limited() }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: n), spacing: 2, pinnedViews: .sectionHeaders) {
-                    ForEach(library.months) { month in
-                        Section {
-                            ForEach(month.items) { item in
-                                Button { tap(item) } label: { Tile(item: item, side: side, picked: picking ? picked.contains(item.id) : nil) }
-                                    .buttonStyle(Press()).source(item.id, space)
-                                    .contextMenu { if !picking { menu([item]) } }
-                                    .accessibilityLabel(label(item)).accessibilityIdentifier("photo")
-                            }
-                        } header: { header(month) }
-                    }
+    /// Years and months, each with one of its photos. A tap goes there.
+    private var covers: some View {
+        ScrollView {
+            LazyVStack(spacing: 14) {
+                if scale == .months {
+                    ForEach(library.months) { m in cover(m.title, m.items.count, m.items[0], height: 190) { open(m.items[0]) } }
+                } else {
+                    ForEach(years) { y in cover(y.title, y.count, y.cover, height: 230) { withAnimation(.snappy) { scale = .months } } }
                 }
-                Text(summary).font(.footnote).foregroundStyle(.secondary).padding(.vertical, 24)
             }
-            .refreshable { await attempt { try await library.sync(); backup.start() } }
-            .animation(.snappy, value: columns)
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 80)
+        }
+        .transition(.opacity)
+    }
+    private struct Year: Identifiable { var id: Int; var count: Int; var cover: Item; var title: String { String(id) } }
+    private var years: [Year] {
+        var out: [Year] = []
+        for m in library.months { if out.last?.id == m.id / 100 { out[out.count - 1].count += m.items.count } else { out.append(Year(id: m.id / 100, count: m.items.count, cover: m.items[0])) } }
+        return out
+    }
+    private func cover(_ title: String, _ count: Int, _ item: Item, height: CGFloat, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Cover(item: item, height: height) { Text(title).font(.title2.bold()); Spacer(); Text(count.formatted()).font(.subheadline) } }.buttonStyle(Press())
+    }
+    private func open(_ i: Item) { goal = Row.dayID(i.date); withAnimation(.snappy) { scale = .all } }
+
+    @ViewBuilder private var empty: some View {
+        if !library.loaded { ProgressView() } else if library.access == .notDetermined {
+            ContentUnavailableView { Label("Your photos", systemImage: "photo.on.rectangle.angled") } description: { Text("Perch shows the photos on this iPhone next to the ones on your server.") } actions: {
+                Button("Allow access to photos") { Task { await library.askAccess(); Backup.shared.start() } }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            }
+        } else if !library.canRead {
+            ContentUnavailableView { Label("No access to photos", systemImage: "lock") } description: { Text("Allow it under Settings → Apps → Perch → Photos.") } actions: { Button("Open Settings", action: openSettings).buttonStyle(.bordered) }
+        } else { ContentUnavailableView("No photos yet", systemImage: "photo.on.rectangle") }
+    }
+}
+
+/// A picture with words along the bottom.
+struct Cover<Words: View>: View {
+    let item: Item?
+    let height: CGFloat
+    @ViewBuilder let words: Words
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .bottom) {
+                if let item { Thumb(media: .photo(item), side: g.size.width, height: height) } else { Color(.secondarySystemBackground) }
+                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
+                HStack(alignment: .firstTextBaseline, spacing: 8) { words }.foregroundStyle(.white).padding(14)
+            }
+        }
+        .frame(height: height).clipShape(.rect(cornerRadius: 22)).contentShape(.rect)
+    }
+}
+
+/// Shows on the Photos page while there is something to say about the backup.
+struct BackupStrip: View {
+    @State private var backup = Backup.shared
+    var body: some View {
+        switch backup.state {
+        case .running:
+            strip("icloud.and.arrow.up", Session.shared.isHome ? "Backing up at home" : "Backing up", "\(backup.left.formatted()) left") {
+                ProgressView(value: Double(backup.sent), total: Double(max(1, backup.sent + backup.left)))
+            }
+        case .waiting(let why): strip("pause.circle", why, backup.left > 0 ? "\(backup.left.formatted()) left" : "") { EmptyView() }
+        default: EmptyView()
+        }
+    }
+    private func strip(_ symbol: String, _ title: String, _ end: String, @ViewBuilder _ more: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(Session.shared.tint).symbolEffect(.pulse, isActive: backup.state == .running)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline) { Text(title); Spacer(minLength: 8); Text(end).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText()) }.font(.subheadline.weight(.semibold))
+                more()
+            }
+        }
+        .padding(14).background(Session.shared.tint.opacity(0.12), in: .rect(cornerRadius: 18)).animation(.snappy, value: backup.left)
+    }
+}
+
+/// Which photos a grid shows.
+enum Source: Hashable, Sendable { case all, filter(Filter), memory(Int), search(String) }
+
+/// Any set of photos as a grid, with everything you can do to them.
+struct Gallery<Top: View>: View {
+    let source: Source
+    @Binding var goal: String?
+    @Binding var picking: Bool
+    @ViewBuilder let top: Top
+
+    @State private var library = Library.shared
+    @AppStorage("columns") private var columns = 3
+    @State private var rows: [Row]?
+    @State private var items: [Item] = []
+    @State private var picked: Set<String> = []
+    @State private var open: Opened?
+    @State private var deleting: [Item]?
+    @State private var busy: String?
+    @State private var wide = false
+    @Namespace private var space
+    /// The list as it was when a photo was opened, so it is only put together once.
+    private struct Opened: Identifiable { let id: String; let items: [Media] }
+    private struct Need: Equatable { var source: Source; var version: Int; var n: Int }
+    private var n: Int { wide ? columns + 3 : columns }
+    private var chosen: [Item] { items.filter { picked.contains($0.id) } }
+    private let gap: CGFloat = 4
+
+    var body: some View {
+        GeometryReader { g in
+            let side = max(1, (g.size.width - 24 - CGFloat(n - 1) * gap) / CGFloat(n))
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: gap) {
+                        top.padding(.horizontal, 4).padding(.bottom, 4)
+                        ForEach(rows ?? []) { row($0, side) }
+                    }
+                    .padding(.horizontal, 12).padding(.bottom, 80)
+                }
+                .refreshable { await attempt { try await library.sync(); Backup.shared.start() } }
+                .onChange(of: rows == nil, initial: true) { jump(reader) }
+                .onChange(of: goal) { jump(reader) }
+            }
+            .overlay { if rows?.isEmpty == true { ContentUnavailableView(nothing, systemImage: "photo.on.rectangle") } }
             .simultaneousGesture(MagnifyGesture().onEnded { v in
                 if v.magnification > 1.15 { columns = max(2, columns - 1) }
                 if v.magnification < 0.87 { columns = min(6, columns + 1) }
             })
+            .onChange(of: g.size.width > 700, initial: true) { _, w in wide = w }
         }
+        .task(id: Need(source: source, version: library.version, n: n)) { await lay() }
+        .toolbar { bar }
+        .toolbar(picking ? .hidden : .automatic, for: .tabBar)
+        .confirmationDialog("Delete", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { DeleteButtons(items: $0) { _ in stop() } } message: { DeleteButtons.explain($0) }
+        .fullScreenCover(item: $open) { o in ViewerView(items: o.items, start: o.id).zoomed(o.id, space) }
+        .overlay { if let busy { Working(text: busy) } }
+        .sensoryFeedback(.selection, trigger: picked.count)
     }
-    private func header(_ m: Month) -> some View {
-        HStack {
-            Text(m.title).font(.title3.bold())
-            Spacer()
-            if picking {
-                let ids = Set(m.items.map(\.id))
-                Button(ids.isSubset(of: picked) ? "Deselect" : "Select all") { if ids.isSubset(of: picked) { picked.subtract(ids) } else { picked.formUnion(ids) } }.font(.subheadline)
+    private var nothing: String { if case .search(let t) = source { "Nothing for “\(t)”" } else if source == .filter(.waiting) { "Everything is backed up" } else { "Nothing here" } }
+    private func jump(_ reader: ScrollViewProxy) {
+        guard let g = goal, rows != nil else { return }
+        reader.scrollTo(g, anchor: .top)
+        goal = nil
+    }
+    private func lay() async {
+        let (all, months, memories, source, n) = (library.all, library.months, library.memories, source, n)
+        let next = await Task.detached(priority: .userInitiated) {
+            let list: [Item] = switch source {
+            case .all: all
+            case .filter(let f): all.filter(f.takes)
+            case .memory(let ago): memories.first { $0.id == ago }?.items ?? []
+            case .search(let t): find(t, all, months)
             }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
+            return (list, Row.layout(list, n))
+        }.value
+        if Task.isCancelled { return }
+        let first = rows == nil
+        withAnimation(first || next.0.count > 3000 ? nil : .snappy) { items = next.0; rows = next.1 }
     }
-    private var summary: String {
-        let all = library.months.reduce(0) { $0 + $1.items.count }
-        return library.filter == .all ? "\(counted(all, "item")), \(library.remoteCount.formatted()) in Perch" : counted(all, "item")
+
+    @ViewBuilder private func row(_ r: Row, _ side: CGFloat) -> some View {
+        switch r.kind {
+        case .day(let title, let count):
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.title3.bold())
+                Spacer()
+                if picking {
+                    let ids = Set(r.items.map(\.id))
+                    Button(ids.isSubset(of: picked) ? "Deselect" : "Select all") { if ids.isSubset(of: picked) { picked.subtract(ids) } else { picked.formUnion(ids) } }.font(.subheadline)
+                } else if count > 1 { Text(counted(count, "item")).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 4).padding(.top, 14).padding(.bottom, 4)
+        case .mosaic:
+            HStack(spacing: gap) {
+                tile(r.items[0], side * 2 + gap)
+                VStack(spacing: gap) { tile(r.items[1], side); tile(r.items[2], side) }
+            }
+        case .line: HStack(spacing: gap) { ForEach(r.items) { tile($0, side) } }
+        }
+    }
+    private func tile(_ item: Item, _ side: CGFloat) -> some View {
+        Button { tap(item) } label: { Tile(item: item, side: side, picked: picking ? picked.contains(item.id) : nil).clipShape(.rect(cornerRadius: n > 4 ? 6 : 12)) }
+            .buttonStyle(Press()).source(item.id, space)
+            .contextMenu { if !picking { menu([item]) } }
+            .accessibilityLabel(label(item)).accessibilityIdentifier("photo")
     }
     private func label(_ i: Item) -> String {
         let what = i.isVideo ? "Video" : i.isLivePhoto ? "Live Photo" : "Photo"
         let place = i.asset == nil ? "only in Perch" : i.isBackedUp ? "backed up" : "not backed up"
         return "\(what), \(i.date.formatted(date: .long, time: .shortened)), \(place)"
-    }
-
-    @ViewBuilder private var empty: some View {
-        if !library.loaded { ProgressView() } else if library.access == .notDetermined {
-            ContentUnavailableView { Label("Your photos", systemImage: "photo.on.rectangle.angled") } description: { Text("Perch shows the photos on this iPhone next to the ones on your server.") } actions: {
-                Button("Allow access to photos") { Task { await library.askAccess(); backup.start() } }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-            }
-        } else if !library.canRead, library.filter == .all {
-            ContentUnavailableView { Label("No access to photos", systemImage: "lock") } description: { Text("Allow it under Settings → Apps → Perch → Photos.") } actions: { Button("Open Settings", action: openSettings).buttonStyle(.bordered) }
-        } else {
-            ContentUnavailableView(library.filter == .waiting ? "Everything is backed up" : "Nothing here", systemImage: library.filter == .waiting ? "checkmark.icloud" : library.filter.symbol)
-        }
     }
 
     @ToolbarContentBuilder private var bar: some ToolbarContent {
@@ -111,20 +245,18 @@ struct PhotosView: View {
                 .disabled(picked.isEmpty)
             }
         } else {
-            ToolbarItem(placement: .topBarLeading) { BackupBadge() }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Show", selection: $library.filter) { ForEach(Filter.allCases) { Label($0.rawValue, systemImage: $0.symbol).tag($0) } }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    Button("Select", systemImage: "checkmark.circle") { withAnimation(.snappy) { picking = true } }.disabled(items.isEmpty)
                     Divider()
                     Button("Bigger previews", systemImage: "plus.magnifyingglass") { columns = max(2, columns - 1) }.disabled(columns <= 2)
                     Button("Smaller previews", systemImage: "minus.magnifyingglass") { columns = min(6, columns + 1) }.disabled(columns >= 6)
-                } label: { Label("Show", systemImage: library.filter == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") }
-                Button("Select") { withAnimation(.snappy) { picking = true } }.disabled(library.months.isEmpty)
+                }
             }
         }
     }
     private func tap(_ i: Item) {
-        if !picking { open = Opened(id: i.id, items: library.months.flatMap(\.items).map(Media.photo)) } else if picked.remove(i.id) == nil { picked.insert(i.id) }
+        if !picking { open = Opened(id: i.id, items: items.map(Media.photo)) } else if picked.remove(i.id) == nil { picked.insert(i.id) }
     }
     private func stop() { withAnimation(.snappy) { picking = false; picked = [] } }
 
@@ -161,6 +293,17 @@ struct PhotosView: View {
             }
         }
     }
+}
+
+/// Finds photos by month ("March 2024"), year, name or kind ("video", "screenshot").
+func find(_ text: String, _ all: [Item], _ months: [Month]) -> [Item] {
+    let t = text.trimmingCharacters(in: .whitespaces)
+    guard !t.isEmpty else { return [] }
+    let words = t.localizedLowercase
+    if words.count > 2, let f = Filter.allCases.first(where: { $0.rawValue.localizedLowercase.hasPrefix(words) }) { return all.filter(f.takes) }
+    let dated = months.filter { $0.title.localizedCaseInsensitiveContains(t) }
+    if !dated.isEmpty { return dated.flatMap(\.items) }
+    return all.filter { $0.remote?.name.localizedCaseInsensitiveContains(t) == true }
 }
 
 /// Backs the photo up first if needed, then makes a copy without the location that anyone with the link can open.
@@ -251,16 +394,17 @@ struct Press: ButtonStyle {
     }
 }
 
-/// A square preview.
+/// A preview, square unless it gets a height.
 struct Thumb: View {
     let media: Media
     let side: CGFloat
+    var height: CGFloat?
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
     var body: some View {
         Rectangle().fill(media.tint ?? Color(.secondarySystemBackground))
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill().transition(.opacity) } }
-            .frame(width: side, height: side).clipped().contentShape(.rect)
+            .frame(width: side, height: height ?? side).clipped().contentShape(.rect)
             .task(id: "\(media.id) \(media.version)") {
                 if let a = media.asset {
                     for await i in Pictures.shared.thumb(a, side: side * scale) { image = i }

@@ -5,18 +5,30 @@ struct BackupView: View {
     @State private var backup = Backup.shared
     @State private var library = Library.shared
     @State private var session = Session.shared
-    @State private var signingOut = false
+    @State private var settings = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    StatusCard()
+                    VStack(spacing: 18) {
+                        if backup.on, let part = library.safePart(videos: backup.videos) { Ring(part: part) }
+                        StatusCard()
+                        if library.remoteCount > 0 {
+                            Divider()
+                            HStack {
+                                figure(library.remoteCount.formatted(), "in Perch")
+                                if backup.state == .running, backup.speed > 0 { figure("\(Int64(backup.speed).bytes)/s", "speed") }
+                                figure(library.remoteBytes.bytes, "stored")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 8)
                     Toggle("Back up this iPhone", isOn: .init(get: { backup.on }, set: { on in
                         Task {
                             if on, library.access == .notDetermined { await library.askAccess() }
                             if on, !library.canRead { return Toast.shared.show("Allow access to photos in Settings first", bad: true) }
-                            backup.on = on
+                            withAnimation(.snappy) { backup.on = on }
                         }
                     }))
                     .accessibilityIdentifier("backup")
@@ -26,26 +38,47 @@ struct BackupView: View {
                     Section { NavigationLink { FailuresView() } label: { Label("\(counted(backup.failures.count, "photo")) couldn't be backed up", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
                 }
                 Section {
+                    NavigationLink { FreeUpView() } label: { Label("Free up space on this iPhone", systemImage: "iphone.and.arrow.forward.outward") }
+                    NavigationLink { HomeAddressView() } label: { LabeledContent { Text(session.account?.home == nil ? "Not set" : session.isHome ? "Connected" : "Not at home") } label: { Label("At home", systemImage: "house") } }
+                }
+                Section {
                     Toggle("Include videos", isOn: $backup.videos)
                     Toggle("Use mobile data", isOn: $backup.cellular)
                     Toggle("Keep the screen on while backing up", isOn: $backup.keepAwake)
                 } footer: { Text("The first backup is quickest with Perch open and the iPhone charging. In between, iOS decides when Perch may work in the background. Swiping Perch away in the app switcher stops that until you open it again.") }
-                Section {
-                    NavigationLink { FreeUpView() } label: { Label("Free up space on this iPhone", systemImage: "iphone.and.arrow.forward.outward") }
-                    NavigationLink { TrashView() } label: { Label("Recently deleted", systemImage: "trash").badge(library.trash.count) }
-                }
-                Section {
-                    LabeledContent("Address", value: session.address.absoluteString.replacingOccurrences(of: "https://", with: ""))
-                    NavigationLink { HomeAddressView() } label: { LabeledContent("At home", value: session.account?.home == nil ? "Not set" : session.isHome ? "Connected" : "Not at home") }
-                    LabeledContent("In Perch", value: "\(counted(library.remoteCount, "item")), \(library.remoteBytes.bytes)")
-                    Button("Sign out", role: .destructive) { signingOut = true }
-                        .confirmationDialog("Sign out?", isPresented: $signingOut, titleVisibility: .visible) { Button("Sign out", role: .destructive) { Task { await session.signOut() } } } message: { Text("Backup stops. Everything already in Perch stays there.") }
-                } header: { Text("Your Perch") } footer: { Text("App \(Versions.app)\(session.serverVersion.map { ", server \($0)" } ?? "")") }
             }
             .navigationTitle("Backup")
+            .toolbar { Button("Settings", systemImage: "gearshape") { settings = true } }
+            .sheet(isPresented: $settings) { SettingsView() }
             .refreshable { await session.findHome(); await attempt { try await library.sync() }; backup.start() }
         }
     }
+    private func figure(_ value: String, _ what: String) -> some View {
+        VStack(spacing: 2) { Text(value).font(.headline).monospacedDigit().contentTransition(.numericText()); Text(what).font(.footnote).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
+    }
+}
+
+/// How much of this iPhone is safely in Perch.
+struct Ring: View {
+    let part: Double
+    /// Never says 100 before every last photo has arrived.
+    private var percent: Int { part >= 1 ? 100 : min(99, Int(part * 100)) }
+    var body: some View {
+        ZStack {
+            Circle().stroke(Session.shared.tint.opacity(0.15), lineWidth: 15)
+            Circle().trim(from: 0, to: max(0.001, part)).stroke(Session.shared.tint, style: StrokeStyle(lineWidth: 15, lineCap: .round)).rotationEffect(.degrees(-90))
+            VStack(spacing: 0) {
+                Text("\(percent)%").font(.system(size: 42, weight: .bold, design: .rounded)).monospacedDigit().contentTransition(.numericText())
+                Text("backed up").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 168, height: 168).padding(8).animation(.snappy(duration: 0.6), value: part)
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(percent) percent backed up")
+    }
+}
+
+func roughly(_ seconds: Double) -> String {
+    seconds < 90 ? "about a minute left" : seconds < 5400 ? "about \(Int((seconds / 60).rounded())) minutes left" : "about \(Int((seconds / 3600).rounded())) hours left"
 }
 
 struct StatusCard: View {
@@ -72,31 +105,12 @@ struct StatusCard: View {
         switch backup.state {
         case .off: ("icloud.slash", .secondary, "Backup is off", library.remoteCount > 0 ? "\(counted(library.remoteCount, "item")) already in Perch" : "Your photos are only on this iPhone")
         case .checking: ("arrow.triangle.2.circlepath.icloud", Session.shared.tint, "Checking for new photos", "This takes a moment")
-        case .running: ("arrow.up.circle.fill", Session.shared.tint, "Backing up \(counted(backup.left, "item"))", Session.shared.isHome ? "Straight to your server at home" : "To \(Session.shared.address.host() ?? "your Perch")")
+        case .running: ("arrow.up.circle.fill", Session.shared.tint, "Backing up \(counted(backup.left, "item"))", (Session.shared.isHome ? "Straight to your server" : "To \(Session.shared.address.host() ?? "your Perch")") + (backup.eta.map { ", \(roughly($0))" } ?? ""))
         case .done: ("checkmark.circle.fill", .green, "Everything is backed up", backup.lastDone.map { "Checked \($0.formatted(.relative(presentation: .named)))" } ?? "")
         case .waiting(let why): ("pause.circle.fill", .orange, why, backup.left > 0 ? "\(counted(backup.left, "item")) left. It goes on by itself." : "It goes on by itself.")
         }
     }
 }
-/// The little cloud on the Photos page.
-struct BackupBadge: View {
-    @State private var backup = Backup.shared
-    @State private var show = false
-    var body: some View {
-        Button { show = true } label: {
-            switch backup.state {
-            case .off: Image(systemName: "icloud.slash")
-            case .checking: Image(systemName: "arrow.triangle.2.circlepath.icloud").symbolEffect(.pulse)
-            case .running: HStack(spacing: 5) { Image(systemName: "icloud.and.arrow.up").symbolEffect(.pulse); Text(backup.left.formatted()).font(.subheadline.monospacedDigit()).contentTransition(.numericText()) }
-            case .done: Image(systemName: "checkmark.icloud")
-            case .waiting: Image(systemName: "exclamationmark.icloud")
-            }
-        }
-        .accessibilityLabel("Backup status")
-        .popover(isPresented: $show) { StatusCard().padding(18).frame(minWidth: 300).presentationCompactAdaptation(.popover) }
-    }
-}
-
 struct FailuresView: View {
     @State private var backup = Backup.shared
     var body: some View {

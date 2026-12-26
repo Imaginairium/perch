@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
     func opened() {
         letGo()
+        Look.apply(animated: false)
         Library.shared.checkAccess()
         Task {
             await Session.shared.findHome()
