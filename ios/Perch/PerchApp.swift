@@ -1,15 +1,27 @@
 import BackgroundTasks
+import OSLog
 import SwiftUI
 
 @main struct PerchApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @Environment(\.scenePhase) private var phase
+    init() { _ = Speed.start }
     var body: some Scene {
         WindowGroup { RootView() }
             .onChange(of: phase) { _, new in
                 if new == .active { delegate.opened() }
                 if new == .background { delegate.left() }
             }
+    }
+}
+
+/// Notes in the iPhone's own log how long things took. ios/test.sh reads them.
+enum Speed {
+    static let start = Date()
+    private static let log = Logger(subsystem: "app.perch.ios", category: "speed")
+    static func shown(_ count: Int) {
+        let took = String(format: "%.2f", Date().timeIntervalSince(start))
+        log.notice("shown \(count, privacy: .public) photos after \(took, privacy: .public) s")
     }
 }
 

@@ -65,4 +65,8 @@ node ios/many.mjs "$work/data" 20000
 walk testManyPhotos || code=$?
 grep -E "error:|Test Case|\*\* " "$work/xcode.log" | sort -u | head -30 || true
 cat "$shots/many.txt" || code=1
+echo
+xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'subsystem == "app.perch.ios" AND category == "speed"' | grep -o "shown .*" >"$work/speed.log" || true
+cat "$work/speed.log"
+awk '$2 >= 20000 { seen = 1; if ($5 > 6) slow = 1 } END { exit !seen || slow }' "$work/speed.log" || { echo "Too slow with 20,000 photos"; code=1; }
 exit $code

@@ -60,7 +60,7 @@ struct PhotosView: View {
         return out
     }
     private func cover(_ title: String, _ count: Int, _ item: Item, height: CGFloat, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) { Cover(item: item, height: height) { Text(title).font(.title2.bold()); Spacer(); Text(count.formatted()).font(.subheadline) } }.buttonStyle(Press())
+        Button(action: go) { Cover(item: item, height: height) { Text(title).font(.title2.bold()); Spacer(); Text(count.formatted()).font(.subheadline) } }.buttonStyle(Press()).accessibilityLabel("\(title), \(counted(count, "item"))")
     }
     private func open(_ i: Item) { goal = Row.dayID(i.date); withAnimation(.snappy) { scale = .all } }
 
@@ -194,6 +194,7 @@ struct Gallery<Top: View>: View {
         if Task.isCancelled { return }
         let first = rows == nil
         withAnimation(first || next.0.count > 3000 ? nil : .snappy) { items = next.0; rows = next.1 }
+        if first, source == .all { DispatchQueue.main.async { Speed.shown(items.count) } } // once they are on screen
     }
 
     @ViewBuilder private func row(_ r: Row, _ side: CGFloat) -> some View {
