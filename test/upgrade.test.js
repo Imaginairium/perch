@@ -37,6 +37,8 @@ test('a 0.1 data folder keeps working, twice', async () => {
     const up = await (await fetch(`${site}/api/upload`, { method: 'POST', body: form, headers: { authorization: 'Bearer old-upload-key' } })).json();
     assert.match(up.url, /^https:\/\/i\.example\.com\//);
     assert.equal(up.item.embed, null);
+    const phone = await (await fetch(`${site}/api/devices`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"x"}' })).json();
+    assert.match(phone.error, /choose a password/); // this folder never had one
     server.kill();
     await new Promise((r) => server.once('exit', r));
   }
@@ -45,6 +47,7 @@ test('a 0.1 data folder keeps working, twice', async () => {
   assert.equal(others.length, 0);
   const copy = new DatabaseSync(path.join(dir, 'backups', saved));
   assert.equal(copy.prepare("SELECT name FROM media WHERE id = 'abc1234'").get().name, 'Old one');
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM photos').get().n, 0); // the photo library is there after an update
   copy.close();
   rmSync(dir, { recursive: true, force: true });
 });

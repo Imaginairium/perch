@@ -13,6 +13,7 @@ import { addLink, countLink, editLink, getLink, listLinks, removeLink } from './
 import * as media from './media.js';
 import { backup, backupNow } from './backup.js';
 import { forPasting } from '../web/rules.js';
+import * as photos from './photos.js';
 import { copyFile, forDiscord, onPreparing, prepareOlder, prepareSoon, retry, tidy, versions } from './previews.js';
 import { status } from './status.js';
 import { watchDiscord } from './visits.js';
@@ -40,7 +41,7 @@ app.setErrorHandler((err, req, reply) => {
   if (err.code === 'ENOSPC') return reply.code(507).send({ error: 'The server ran out of disk space' });
   const code = err.statusCode || 500;
   if (code >= 500) req.log.error(err);
-  reply.code(code).send({ error: code >= 500 ? 'Something went wrong on the server' : err.message });
+  reply.code(code).send({ error: code >= 500 && code !== 507 ? 'Something went wrong on the server' : err.message });
 });
 
 /* The address links should use: the one from Settings, or wherever this request came from. */
@@ -87,7 +88,7 @@ app.get('/api/me', (req) => {
   return {
     state: !auth.hasPassword() ? 'setup' : owner ? 'in' : 'out',
     settings: owner ? s : Object.fromEntries(PUBLIC_LOOK.map((k) => [k, s[k]])),
-    ...(owner && { version, defaults: DEFAULTS }),
+    ...(owner && { version, defaults: DEFAULTS, photos: photos.totals().photos > 0 || auth.listDevices().length > 0 }),
     base: baseUrl(req),
   };
 });
@@ -106,6 +107,19 @@ app.post('/api/login', async (req, reply) => {
   auth.clearFails(req.ip);
   auth.signIn(req, reply);
   return { ok: true };
+});
+app.post('/api/devices', async (req, reply) => { // the iPhone app signing in
+  if (!auth.hasPassword()) return reply.code(409).send({ error: 'Open your Perch in a browser first and choose a password' });
+  if (auth.tooManyTries(req.ip)) return reply.code(429).send({ error: 'Too many tries. Wait five minutes and try again.' });
+  auth.countFail(req.ip);
+  if (!(await auth.checkPassword(req.body?.password))) return reply.code(401).send({ error: "That password isn't right" });
+  auth.clearFails(req.ip);
+  return reply.header('cache-control', 'no-store').send(auth.addDevice(req.body?.name));
+});
+app.get('/api/hello', (req, reply) => {
+  const { device, nonce } = req.query;
+  if (typeof nonce !== 'string' || nonce.length < 16 || nonce.length > 100) return reply.code(400).send({ error: 'Missing nonce' });
+  return reply.header('cache-control', 'no-store').send({ proof: auth.proof(device, nonce) });
 });
 
 /* ---------- Uploads ---------- */
@@ -164,6 +178,7 @@ app.post('/delete/:id/:key', (req, reply) => {
   const m = byDeleteKey(req);
   if (!m) return reply.code(404).send(messagePage('Nothing to delete', 'This upload is already gone.'));
   media.setDeleted(m.id, true);
+  photos.sharesChanged([m.id]);
   tell('remove', { ids: [m.id] });
   return messagePage('Deleted', `${m.name} is gone.`);
 });
@@ -198,6 +213,7 @@ app.register(async (api) => {
   api.post('/delete', (req) => {
     const gone = ids(req).filter((id) => media.getLive(id));
     gone.forEach((id) => media.setDeleted(id, true));
+    photos.sharesChanged(gone);
     tell('remove', { ids: gone });
     return { ids: gone };
   });
@@ -207,6 +223,7 @@ app.register(async (api) => {
       media.setDeleted(id, false);
       tell('add', media.publicItem(media.get(id)));
     }
+    photos.sharesChanged(ids(req));
     return { ok: true };
   });
 
@@ -278,6 +295,80 @@ app.register(async (api) => {
     auth.signIn(req, reply);
     return { ok: true };
   });
+  /* The phone's photo library */
+  api.addContentTypeParser('application/octet-stream', (req, body, done) => done(null, body));
+  const photoIds = (req) => ids(req).filter(photos.usable);
+  const some = (req, reply, use) => {
+    const p = photos.usable(req.params.id);
+    return p ? use(p) : reply.code(404).send({ error: 'That photo is gone' });
+  };
+  const sendPrivate = (reply, file, root, forever) => reply.header('cache-control', forever ? 'private, max-age=31536000, immutable' : 'private, no-cache')
+    .header('content-security-policy', RAW_CSP).sendFile(file, root, { cacheControl: false });
+  api.get('/photos', (req) => photos.sync(Number(req.query.since) || 0));
+  api.post('/photos/begin', async (req) => {
+    const answer = await photos.begin(req.body);
+    if (answer.photo) tell('photos', {});
+    return answer;
+  });
+  api.put('/photos/up/:upload/:role/:n', { bodyLimit: photos.PART }, async (req, reply) => {
+    if (typeof req.body?.pipe !== 'function') return reply.code(415).send({ error: 'Send the piece as application/octet-stream' });
+    const answer = await photos.receive(req.params.upload, req.params.role, Number(req.params.n), req.body);
+    if (answer.photo) tell('photos', {});
+    return answer;
+  });
+  api.post('/photos/intact', async (req) => ({ ids: await photos.intact(ids(req)) }));
+  api.post('/photos/seen', (req) => {
+    const list = Array.isArray(req.body?.list) ? req.body.list : [];
+    const hit = list.filter((x) => typeof x?.asset === 'string' && Number.isSafeInteger(x.modified) && photos.seen(x));
+    if (hit.length) tell('photos', {});
+    return { ok: true };
+  });
+  api.patch('/photos/:id', (req, reply) => some(req, reply, (p) => {
+    if (typeof req.body?.fav === 'boolean') photos.setFav(p.id, req.body.fav);
+    tell('photos', {});
+    return photos.publicPhoto(photos.get(p.id));
+  }));
+  for (const [name, on] of [['delete', true], ['restore', false]]) {
+    api.post(`/photos/${name}`, (req) => {
+      const list = photoIds(req);
+      list.forEach((id) => photos.setDeleted(id, on));
+      tell('photos', {});
+      return { ids: list };
+    });
+  }
+  api.post('/photos/erase', async (req) => {
+    for (const id of photoIds(req)) await photos.erase(photos.get(id));
+    tell('photos', {});
+    return { ok: true };
+  });
+  api.post('/photos/:id/share', (req, reply) => some(req, reply, async (p) => {
+    const { item, fresh } = await photos.share(p);
+    if (fresh) {
+      tell('add', media.publicItem(item));
+      tell('photos', {});
+      prepareSoon(item, 0);
+    }
+    return { ...withLinks(item, req), item: media.publicItem(item) };
+  }));
+  api.get('/photos/:id/thumb', (req, reply) => some(req, reply, (p) => sendPrivate(reply, `${p.id}.webp`, photos.PHOTO_THUMBS, true)));
+  api.get('/photos/:id/view', (req, reply) => some(req, reply, async (p) => (p.kind === 'image'
+    ? sendPrivate(reply, await photos.view(p), photos.PHOTO_VIEWS, true) : sendPrivate(reply.type(p.mime), photos.fileOf(p), photos.PHOTOS))));
+  api.get('/photos/:id/file', (req, reply) => some(req, reply, (p) => {
+    if ('download' in req.query) reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${p.name}.${p.ext}`)}`);
+    return sendPrivate(reply.type(p.mime), photos.fileOf(p), photos.PHOTOS);
+  }));
+  api.get('/photos/:id/part/:role', (req, reply) => some(req, reply, (p) => {
+    const part = photos.partNamed(p, req.params.role);
+    if (!part) return reply.code(404).send({ error: 'Not found' });
+    return sendPrivate(reply.type(req.params.role === 'live' ? 'video/quicktime' : 'application/octet-stream'), part.file, photos.PHOTOS);
+  }));
+
+  api.get('/devices', () => auth.listDevices());
+  api.delete('/devices/:id', (req) => {
+    auth.removeDevice(req.params.id === 'me' ? auth.deviceOf(req)?.id ?? '' : req.params.id);
+    return { ok: true };
+  });
+
   api.post('/logout', (req, reply) => { auth.signOut(req, reply); return { ok: true }; });
 }, { prefix: '/api' });
 
@@ -364,7 +455,7 @@ app.setNotFoundHandler((req, reply) =>
     : reply.code(404).type('text/html').send(messagePage('Not here', "This link doesn't lead to anything.")));
 
 async function chores() {
-  try { backup(); await media.purge(); } catch (err) { app.log.error(err); } // a full disk must not stop the site
+  try { backup(); await media.purge(); await photos.purge(); } catch (err) { app.log.error(err); } // a full disk must not stop the site
 }
 await chores();
 setInterval(chores, 36e5).unref();

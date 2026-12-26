@@ -5,6 +5,7 @@ name: Docker image
 on:
   push:
     branches: [main]
+  pull_request: # builds and checks, but publishes nothing
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +23,7 @@ jobs:
       - name: Check that uploads work
         run: sh test/image.sh perch:test
       - name: Publish
+        if: github.event_name != 'pull_request'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

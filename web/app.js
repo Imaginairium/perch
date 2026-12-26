@@ -3,6 +3,7 @@ import { createGrid } from './grid.js';
 import { closeMenu, openMenu } from './menu.js';
 import { embeds, forPasting } from './rules.js';
 import { createLinks } from './links.js';
+import { createPhotos } from './photos.js';
 import { createSettings, slidePill } from './settings.js';
 import { look } from './themes.js';
 import { GITHUB, REPO } from './credits.js';
@@ -48,7 +49,9 @@ function paintLayout(s) {
   const byDay = s.groupDays && (s.sort === 'new' || s.sort === 'old');
   const shared = { density: s.density, gap: s.gap, names: s.names, hoverPlay: s.hoverPlay };
   grid.options({ ...shared, view: s.view, groupDays: byDay });
-  recent.options({ ...shared, view: s.view === 'table' ? 'rows' : s.view, groupDays: false });
+  const pictures = s.view === 'table' ? 'rows' : s.view;
+  recent.options({ ...shared, view: pictures, groupDays: false });
+  photos.grid.options({ ...shared, view: pictures });
   $$('#views button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === s.view));
   $('#sort').value = s.sort;
   slidePill($('#views'));
@@ -76,9 +79,28 @@ const links = (m) => {
   return { page: link, file, share, paste: forPasting(m, share, settings) };
 };
 const viewer = createViewer($('#viewer'), {
-  grid: () => active, links, onEdit: edit, onDelete: remove, onCopy: copyMany,
-  onMenu: (m, x, y) => openMenu(x, y, itemsFor(all.get(m.id), true)),
+  grid: () => active, links,
+  onEdit: (id, patch) => (photos.has(id) ? photos.fav([id], patch.fav) : edit(id, patch)),
+  onDelete: (ids) => (photos.has(ids[0]) ? photos.remove(ids) : remove(ids)),
+  onCopy: (ids) => (photos.has(ids[0]) ? photos.share(ids) : copyMany(ids)),
+  onMenu: (m, x, y) => openMenu(x, y, m.photo ? photos.menu([m.id], true) : itemsFor(all.get(m.id), true)),
 });
+const photos = createPhotos($('#page-photos'), {
+  onOpen: (from, id) => { active = from; viewer.open(id); },
+  onChanged: (list) => {
+    if (!list.length) return;
+    showPhotos();
+    for (const p of list) if (!p.deleted) viewer.changed(p);
+    viewer.gone(list.filter((p) => p.deleted).map((p) => p.id));
+  },
+});
+/* The page only takes up room in the menu once a phone uses it. */
+function showPhotos() {
+  const a = $('#links [data-page=photos]');
+  if (!a.hidden) return;
+  a.hidden = false;
+  slidePill($('#links'));
+}
 
 /* ---------- Right-click menu ---------- */
 function fileMenu(from) {
@@ -199,7 +221,7 @@ async function setLock(list, password, message) {
 const shortLinks = createLinks($('#page-links'), { base: () => settings.publicUrl || base });
 
 /* ---------- Pages ---------- */
-const PAGES = { home: ['page-home'], files: ['page-files', 'Files'], favorites: ['page-files', 'Favorites'], links: ['page-links'], setup: ['page-setup'] };
+const PAGES = { home: ['page-home'], files: ['page-files', 'Files'], photos: ['page-photos'], favorites: ['page-files', 'Favorites'], links: ['page-links'], setup: ['page-setup'] };
 const scrolls = {};
 function go() {
   const next = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : settings.startPage;
@@ -222,6 +244,7 @@ function go() {
   update(before === id);
   if (page === 'setup') panel.show();
   if (page === 'links') shortLinks.refresh();
+  if (page === 'photos') { showPhotos(); photos.open(); }
   if (id === 'page-files') { slidePill($('#filters')); slidePill($('#views')); }
   scrollTo({ top: scrolls[page] || 0, behavior: 'instant' });
   if (before !== id) move($(`#${id}`), [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], 460);
@@ -256,7 +279,7 @@ function update(animate = true) {
   const bytes = every.reduce((n, m) => n + m.size, 0);
   $('#used').textContent = `${every.length} ${every.length === 1 ? 'file' : 'files'}, ${size(bytes)}`;
   if (page === 'home') return home(every, bytes, animate);
-  if (page === 'setup' || page === 'links') return;
+  if (page === 'setup' || page === 'links' || page === 'photos') return;
   const q = query.toLowerCase();
   const list = every
     .filter((m) => (page !== 'favorites' || m.fav) && (filter === 'all' || (filter === 'locked' ? m.locked : m.kind === filter)) && (!q || m.name.toLowerCase().includes(q) || m.id.toLowerCase() === q))
@@ -524,11 +547,12 @@ async function start() {
   $('#app').hidden = false;
   Object.assign($('#credit'), { href: REPO, innerHTML: `${GITHUB}<span>Perch ${me.version}</span>`, title: 'Perch on GitHub' });
   panel.setInfo(base, me.version);
+  if (me.photos) showPhotos();
   await load(false, await early);
   paintLayout(settings);
   go();
   document.fonts?.ready.then(() => dispatchEvent(new Event('resize')));
-  api.listen({ progress, add, update: changed, remove: ({ ids }) => gone(ids), resync: () => load(true).catch(() => {}) });
+  api.listen({ progress, add, update: changed, remove: ({ ids }) => gone(ids), photos: () => photos.stale(), resync: () => { load(true).catch(() => {}); photos.stale(); } });
 }
 fillIcons();
 start().catch((err) => toast(err.message, { bad: true, ms: 10000 }));

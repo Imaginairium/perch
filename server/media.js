@@ -14,7 +14,7 @@ export const filePath = (m) => path.join(FILES, `${m.id}.${m.ext}`);
 export const thumbPath = (id) => path.join(THUMBS, `${id}.webp`);
 
 /* Look at the first bytes, not the file name, so nothing but media gets in. */
-async function sniff(file) {
+export async function sniff(file, heic = false) {
   const fh = await open(file);
   const b = Buffer.alloc(64);
   try { await fh.read(b, 0, 64, 0); } finally { await fh.close(); }
@@ -25,7 +25,7 @@ async function sniff(file) {
   if (at(0, 'RIFF') && at(8, 'WEBP')) return ['image', 'webp', 'image/webp'];
   if (at(4, 'ftyp')) {
     if (at(8, 'avif') || at(8, 'avis')) return ['image', 'avif', 'image/avif'];
-    if (at(8, 'heic') || at(8, 'heix') || at(8, 'mif1')) return null;
+    if (['heic', 'heix', 'heim', 'heis', 'mif1'].some((brand) => at(8, brand))) return heic ? ['image', 'heic', 'image/heic'] : null;
     return at(8, 'qt') ? ['video', 'mov', 'video/quicktime'] : ['video', 'mp4', 'video/mp4'];
   }
   if (b.readUInt32BE(0) === 0x1a45dfa3) {
@@ -46,7 +46,7 @@ async function probeVideo(file) {
 }
 
 /* Work out size, color and a small preview. Throws if the file is damaged. */
-async function inspect(tmp, kind, thumb) {
+export async function inspect(tmp, kind, thumb, upright = false) {
   if (kind === 'video') {
     const v = await probeVideo(tmp);
     const { stdout } = await run('ffmpeg', ['-v', 'error', '-ss', String(Math.min(1, (v.duration || 0) / 10)), '-i', tmp,
@@ -55,13 +55,15 @@ async function inspect(tmp, kind, thumb) {
     return { ...v, color: await makeThumb(stdout, thumb) };
   }
   const meta = await sharp(tmp).metadata();
-  const color = await makeThumb(tmp, thumb);
-  const { width: w, height: h } = meta.autoOrient;
+  const color = await makeThumb(tmp, thumb, upright);
+  const { width: w, height: h } = upright ? meta : meta.autoOrient;
   return { w, h, duration: null, color };
 }
 
-async function makeThumb(input, out) {
-  const small = await sharp(input, { failOn: 'error' }).autoOrient()
+/* upright: the picture was turned already, whatever its details say. */
+async function makeThumb(input, out, upright = false) {
+  const img = sharp(input, { failOn: 'error' });
+  const small = await (upright ? img : img.autoOrient())
     .resize({ width: THUMB_PX, height: THUMB_PX, fit: 'outside', withoutEnlargement: true })
     .webp({ quality: 78 }).toBuffer();
   await sharp(small).toFile(out);
@@ -76,7 +78,7 @@ const WORDS = [
   'acorn badger beacon biscuit canyon cedar cloud comet coral cricket ember falcon fern finch fjord fox garden harbor heron island jacket kettle lagoon lantern lemon maple marble meadow moth nest ocean otter pebble pepper pine planet pond rabbit raven river robin sparrow teapot thicket tiger trail tulip violet walnut whale willow'.split(' '),
 ];
 const pick = (list) => list[randomInt(list.length)];
-const taken = db.prepare('SELECT 1 FROM media WHERE id = ?1 UNION ALL SELECT 1 FROM links WHERE id = ?1');
+const taken = db.prepare('SELECT 1 FROM media WHERE id = ?1 UNION ALL SELECT 1 FROM links WHERE id = ?1 UNION ALL SELECT 1 FROM photos WHERE id = ?1');
 export const nameTaken = (id) => Boolean(taken.get(id));
 const random = (n) => Array.from({ length: n }, () => pick(ABC)).join('');
 const slug = (name) => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || 'file';

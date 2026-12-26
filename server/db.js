@@ -47,6 +47,23 @@ const UPGRADES = [
   'ALTER TABLE media ADD COLUMN embed INTEGER', // per-file Discord choice: null = same as Settings, 1 = embed, 0 = just the file
   'ALTER TABLE media ADD COLUMN lock TEXT', // password lock: null, or { salt, hash, token } as JSON
   'CREATE TABLE links (id TEXT PRIMARY KEY, url TEXT NOT NULL, opens INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)', // short links
+  // 0.8: the phone's photo library, and phones that are signed in
+  `CREATE TABLE photos (
+    id TEXT PRIMARY KEY, ext TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, name TEXT NOT NULL,
+    size INTEGER NOT NULL, hash TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, duration REAL, color TEXT,
+    fav INTEGER NOT NULL DEFAULT 0,
+    taken INTEGER NOT NULL, added INTEGER NOT NULL,
+    deleted INTEGER,                    -- set while it waits in the trash
+    purged INTEGER NOT NULL DEFAULT 0,  -- 1 once its files are erased; the row stays so phones don't send it again
+    shared TEXT,                        -- the file in media made for its link
+    changed INTEGER NOT NULL            -- goes up with every change, so phones can ask what's new
+  );
+  CREATE INDEX photos_changed ON photos (changed);
+  CREATE INDEX photos_hash ON photos (hash);
+  CREATE TABLE photo_parts (photo TEXT NOT NULL, role TEXT NOT NULL, ext TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (photo, role));
+  CREATE TABLE photo_assets (asset TEXT PRIMARY KEY, photo TEXT NOT NULL, modified INTEGER NOT NULL);
+  CREATE INDEX photo_assets_photo ON photo_assets (photo);
+  CREATE TABLE devices (id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL)`,
 ];
 const { user_version: level } = db.prepare('PRAGMA user_version').get();
 if (level < UPGRADES.length) {

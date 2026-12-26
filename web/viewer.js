@@ -61,11 +61,12 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu, onCo
 
   function fill() {
     nameBox.value = item.name;
+    nameBox.readOnly = Boolean(item.photo); // photos keep the name they had on the phone
     $('.name p', root).textContent = [
       `${item.w} × ${item.h}`, size(item.size), item.duration && clock(item.duration),
       new Date(item.created).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
       item.locked && 'locked', item.preparing !== null && item.preparing !== undefined && `getting ready for Discord${item.preparing ? `: ${item.preparing}%` : ''}`,
-      item.opens === 1 ? 'opened once' : item.opens ? `opened ${item.opens} times` : 'not opened yet',
+      item.photo ? [item.live && 'Live Photo', item.shared ? 'has a link' : 'only you can see it'].filter(Boolean).join('  ·  ') : item.opens === 1 ? 'opened once' : item.opens ? `opened ${item.opens} times` : 'not opened yet',
     ].filter(Boolean).join('  ·  ');
     const fav = $('[data-do=fav]', root);
     fav.classList.toggle('on', item.fav);
@@ -165,7 +166,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu, onCo
     move(stage, [{ transform: `translateX(${dir * 28}vw) scale(.92)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 460, GLIDE);
     for (const step of [1, -1]) { // have the neighbours ready
       const n = grid().items[index() + step];
-      if (n) new Image().src = n.kind === 'image' ? api.file(n) : api.thumb(n);
+      if (n) new Image().src = n.kind === 'image' ? api.watch(n) : api.thumb(n);
     }
   }
   function go(dir) {
@@ -176,7 +177,7 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu, onCo
 
   function rename() {
     const name = nameBox.value.trim();
-    if (item && name && name !== item.name) onEdit(item.id, { name });
+    if (item && !item.photo && name && name !== item.name) onEdit(item.id, { name });
     else if (item) nameBox.value = item.name;
   }
   nameBox.addEventListener('change', rename);

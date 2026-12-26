@@ -1,0 +1,56 @@
+# Builds the iPhone app, tries it in a simulator against a real server, and keeps the unsigned IPA.
+# On main, each new version in ios/project.yml also becomes a release with the IPA to download.
+name: iPhone app
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['ios/**', 'server/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install -q xcodegen
+      - name: Build
+        run: |
+          (cd ios && xcodegen generate -q)
+          xcodebuild build -project ios/Perch.xcodeproj -scheme Perch -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO >xcode.log 2>&1 || { grep -E "error:" xcode.log | sort -u; tail -5 xcode.log; exit 1; }
+          grep -E "warning: .*" xcode.log | grep swift | sort -u | head -40 || true
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/Perch.app out/Payload/
+          (cd out && zip -qry Perch.ipa Payload && rm -rf Payload)
+          ls -la out
+      - uses: actions/upload-artifact@v7
+        with: { name: Perch-ipa, path: out/Perch.ipa }
+  try:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install -q xcodegen ffmpeg libheif
+      - run: npm ci
+      - run: bash ios/test.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: screenshots, path: /tmp/perch-shots }
+  release:
+    needs: [ipa, try]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: Perch-ipa }
+      - name: Publish the IPA, once per version
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          v=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' ios/project.yml)
+          gh release view "ios-$v" >/dev/null 2>&1 || gh release create "ios-$v" Perch.ipa --title "Perch for iPhone $v" --notes "Unsigned: sign it with your own Apple ID to install it."

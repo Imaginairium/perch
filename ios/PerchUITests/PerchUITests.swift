@@ -1,0 +1,130 @@
+import XCTest
+
+/// Walks through the app against a real Perch server on this Mac. ios/test.sh starts it and checks the server afterwards.
+final class PerchUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private func shot(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/perch-shots/\(name).png"))
+    }
+    private func need(_ e: XCUIElement, _ seconds: TimeInterval = 15, _ line: UInt = #line) {
+        if !e.waitForExistence(timeout: seconds) { shot("problem-line-\(line)"); XCTFail("Missing: \(e)", line: line) }
+    }
+    /// Answers a question from iOS itself, if it comes.
+    private func answer(_ labels: String..., seconds: Double = 8) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            for l in labels { for a in [springboard, app] { let b = a.buttons[l].firstMatch; if b.exists, b.isHittable { b.tap(); return } } }
+            usleep(300_000)
+        }
+    }
+
+    private func tab(_ name: String) {
+        for _ in 0..<5 {
+            answer("Not Now", seconds: 1) // iOS offers to save the password, whenever it likes
+            app.tabBars.buttons[name].tap()
+            sleep(1)
+            if app.tabBars.buttons[name].isSelected { return }
+        }
+    }
+
+    func testEverything() throws {
+        continueAfterFailure = true // so one run shows everything that is wrong
+        app.launch()
+        need(app.textFields["address"], 30)
+        shot("01-sign-in")
+        app.textFields["address"].tap()
+        app.textFields["address"].typeText("localhost:3400")
+        app.secureTextFields["password"].tap()
+        app.secureTextFields["password"].typeText("wrong password\n")
+        need(app.staticTexts["That password isn't right"])
+        app.secureTextFields["password"].tap()
+        app.secureTextFields["password"].press(forDuration: 1.2)
+        if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }
+        app.secureTextFields["password"].typeText("just for testing\n")
+        answer("Not Now", seconds: 4)
+        need(app.buttons["Allow access to photos"])
+        app.buttons["Allow access to photos"].tap()
+        answer("Allow Full Access", seconds: 60)
+        need(app.buttons["photo"].firstMatch, 30)
+        answer("Not Now", seconds: 5)
+        shot("02-photos-before")
+
+        tab("Backup")
+        need(app.staticTexts["Backup is off"])
+        let toggle = app.switches["backup"].firstMatch
+        toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        usleep(1_500_000)
+        shot("03-backing-up")
+        need(app.staticTexts["Everything is backed up"], 240)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS \"couldn't be backed up\"")).firstMatch.exists)
+        shot("04-backed-up")
+
+        tab("Photos")
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 20)
+        sleep(1)
+        shot("05-photos-after")
+        app.buttons.matching(identifier: "photo").element(boundBy: 1).tap()
+        need(app.buttons["Copy link"])
+        sleep(2)
+        shot("06-viewer")
+        app.swipeLeft()
+        sleep(1)
+        app.buttons["Copy link"].tap()
+        need(app.staticTexts["Link copied"], 40)
+        shot("07-link")
+        app.buttons["Info"].tap()
+        app.swipeUp()
+        need(app.staticTexts["Shared with a link"])
+        shot("08-info")
+        for _ in 0..<4 where app.navigationBars["Info"].exists { app.swipeDown(velocity: .fast); sleep(1) }
+        app.buttons["Close"].tap()
+
+        tab("Files")
+        need(app.navigationBars["Files"])
+        sleep(2)
+        shot("09-files")
+
+        tab("Backup")
+        let free = app.buttons["Free up space on this iPhone"].firstMatch
+        if !free.waitForExistence(timeout: 3) || !free.isHittable { app.swipeUp() }
+        free.tap()
+        need(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'can go'")).firstMatch, 30)
+        shot("10-free-up")
+        let remove = app.buttons["Remove from this iPhone"].firstMatch
+        if !remove.isHittable { app.swipeUp() }
+        remove.tap()
+        sleep(3)
+        shot("11-ios-asks")
+        answer("Delete", seconds: 40)
+        need(app.staticTexts["Freed once you empty Recently Deleted in the Photos app"], 20)
+
+        app.navigationBars.buttons.firstMatch.tap()
+        tab("Photos")
+        let cloud = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'only in Perch'")).firstMatch
+        need(cloud, 20)
+        sleep(2)
+        shot("12-only-in-perch")
+        cloud.tap()
+        need(app.buttons["Copy link"])
+        sleep(3)
+        shot("13-from-the-server")
+        app.buttons["Close"].tap()
+
+        // Now only iOS may send: the app gets a new photo, is left, and the photo should arrive while it is away.
+        app.terminate()
+        app.launchArguments = ["-onlyBySystem", "YES"]
+        app.launch()
+        need(app.buttons["photo"].firstMatch, 30)
+        FileManager.default.createFile(atPath: "/tmp/perch-shots/add-one", contents: nil)
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH 'not backed up'")).firstMatch, 60)
+        XCUIDevice.shared.press(.home)
+        sleep(40)
+        FileManager.default.createFile(atPath: "/tmp/perch-shots/still-away", contents: nil)
+        sleep(5)
+        app.activate()
+        need(app.buttons["photo"].firstMatch)
+        need(app.buttons.matching(NSPredicate(format: "label ENDSWITH ', backed up'")).firstMatch, 30)
+        shot("14-end")
+    }
+}

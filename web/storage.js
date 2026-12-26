@@ -19,8 +19,8 @@ export function createStorage(root, { onRestore }) {
 
   function paint(s) {
     latest = s;
-    const other = Math.max(0, s.total - s.free - s.originals - s.copies);
-    const parts = [['originals', 'Your files', s.originals], ['copies', 'Copies for Discord and browsers', s.copies], ['other', 'Everything else', other], ['free', 'Free', s.free]];
+    const other = Math.max(0, s.total - s.free - s.originals - s.photoBytes - s.copies);
+    const parts = [['originals', 'Your files', s.originals], ['photos', 'Photos from your phone', s.photoBytes], ['copies', 'Copies for Discord and browsers', s.copies], ['other', 'Everything else', other], ['free', 'Free', s.free]];
     $('#disk', root).innerHTML = `<div class="meter" aria-hidden="true">${parts.map(([k, , n]) => `<i class="${k}" style="flex-grow:${s.total ? n / s.total : 0}"></i>`).join('')}</div>
       <ul class="key">${parts.map(([k, t, n]) => `<li><i class="${k}"></i>${t} <b>${size(n)}</b></li>`).join('')}</ul>
       ${s.low ? '<p class="alert">The disk is almost full. New uploads are refused until there is more room.</p>' : ''}`;

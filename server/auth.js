@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { db, kv, newKey } from './db.js';
 
@@ -21,7 +21,7 @@ export async function setPassword(password) {
     throw Object.assign(new Error('Use a password with at least 8 characters'), { statusCode: 400 });
   }
   kv.set('password', await hashNew(password));
-  db.exec('DELETE FROM sessions'); // changing the password signs out every browser
+  db.exec('DELETE FROM sessions; DELETE FROM devices'); // changing the password signs out every browser and phone
 }
 
 export async function checkPassword(password) {
@@ -81,9 +81,34 @@ export function signOut(req, reply) {
 }
 const findSession = db.prepare('SELECT 1 FROM sessions WHERE hash = ? AND expires > ?');
 export function isOwner(req) {
+  if (deviceOf(req)) return true;
   const token = readCookie(req);
   return Boolean(token && findSession.get(sha(token), Date.now()));
 }
+
+/* The iPhone app signs in once and keeps a key of its own, which you can take away in Settings. */
+const bearer = (req) => /^Bearer\s+([\w-]+)$/i.exec(req.headers.authorization || '')?.[1];
+const findDevice = db.prepare('SELECT * FROM devices WHERE hash = ?');
+export function deviceOf(req) {
+  const key = bearer(req);
+  const device = key && findDevice.get(sha(key));
+  if (device && Date.now() - device.seen > 6e4) db.prepare('UPDATE devices SET seen = ? WHERE id = ?').run(Date.now(), device.id);
+  return device;
+}
+export function addDevice(name) {
+  const token = newKey();
+  const device = { id: newKey().slice(0, 12), name: String(name || 'iPhone').trim().slice(0, 60) || 'iPhone', created: Date.now(), seen: Date.now() };
+  db.prepare('INSERT INTO devices (id, hash, name, created, seen) VALUES (?, ?, ?, ?, ?)').run(device.id, sha(token), device.name, device.created, device.seen);
+  return { ...device, token };
+}
+/* Lets a phone check that an address in the house is really this Perch before it sends its key there. */
+const deviceById = db.prepare('SELECT hash FROM devices WHERE id = ?');
+export function proof(id, nonce) {
+  const known = deviceById.get(String(id));
+  return createHmac('sha256', known ? known.hash : newKey()).update(String(nonce)).digest('hex');
+}
+export const listDevices = () => db.prepare('SELECT id, name, created, seen FROM devices ORDER BY seen DESC').all();
+export const removeDevice = (id) => db.prepare('DELETE FROM devices WHERE id = ?').run(id);
 
 const deny = (reply, code, error) => reply.code(code).send({ error });
 /* Signed-in browser. Changes also need the X-Perch header, which other sites can't send. */
@@ -91,8 +116,9 @@ export async function ownerOnly(req, reply) {
   if (!isOwner(req)) return deny(reply, 401, 'Please sign in');
   if (req.method !== 'GET' && !req.headers['x-perch']) return deny(reply, 403, 'Missing X-Perch header');
 }
-/* ShareX sends the upload key; the website uses its sign-in. */
+/* ShareX sends the upload key; the website and the iPhone app use their sign-in. */
 export async function uploader(req, reply) {
+  if (deviceOf(req)) return;
   const key = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (key) {
     if (!same(key, kv.get('uploadKey'))) return deny(reply, 401, 'Wrong upload key. Download a fresh ShareX file from Settings.');

@@ -20,3 +20,7 @@ page=$(sed -n 's/.*"page":"\([^"]*\)".*/\1/p' "$work/mp4.json")
 video=$(curl -sf -A Discordbot "$page" | sed -n 's/.*property="og:video" content="\([^"]*\)".*/\1/p')
 case "$video" in *.web.mp4) curl -sf -o /dev/null "$video" ;; *) echo "No Discord copy: $video"; exit 1 ;; esac
 echo "Discord video copy works"
+docker exec "$name" sh -c 'command -v heif-dec || command -v heif-convert' >/dev/null
+docker exec "$name" sh -c 'heif-dec --list-decoders 2>/dev/null || true' | grep -qi libde265 || { echo "iPhone pictures can't be decoded"; exit 1; }
+echo "iPhone pictures work"
+docker exec "$name" sh -c 'test -d /data/photos && test "$(stat -c %u /data/photos)" = 1000'
