@@ -29,7 +29,6 @@ jobs:
           ls -la out
       - uses: actions/upload-artifact@v7
         with: { name: Perch-ipa, path: out/Perch.ipa }
-      - run: shasum -a 256 out/Perch.ipa; echo BEGIN-IPA; base64 -b 4000 -i out/Perch.ipa; echo END-IPA
   try:
     runs-on: macos-26
     timeout-minutes: 40
@@ -41,11 +40,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: screenshots, path: /tmp/perch-shots }
-      - if: always()
-        run: |
-          cd /tmp/perch-shots && ls
-          for f in *.png; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; done
-          tar cf s.tar *.jpg; echo BEGIN-SHOTS; base64 -b 4000 -i s.tar; echo END-SHOTS
   release:
     needs: [ipa, try]
     if: github.ref == 'refs/heads/main'
