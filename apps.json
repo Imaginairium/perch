@@ -37,6 +37,16 @@
       ],
       "versions": [
         {
+          "version": "1.3.0",
+          "buildVersion": "1",
+          "date": "2026-12-27T06:24:06Z",
+          "localizedDescription": "- Files: select several at once to copy their links, favorite or delete them.\n- Files: paste a copied picture, GIF or video with + → Paste.\n- Hold a finger on any picture to see all of it. GIFs play right there.\n- Files scrolls more smoothly with many uploads.\n- The ring on the Backup page is full as soon as everything is backed up.",
+          "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.3.0/Perch.ipa",
+          "size": 1138418,
+          "minOSVersion": "17.0",
+          "sha256": "a3b4c56a7ad37b2d9d49cebd3da698cb677eab95cfa1c7540313ef7034dea487"
+        },
+        {
           "version": "1.2.0",
           "buildVersion": "1",
           "date": "2026-12-26T05:18:41Z",
@@ -75,11 +85,11 @@
           "NSLocalNetworkUsageDescription": "At home, Perch can send photos straight to your server, which is much faster."
         }
       },
-      "version": "1.2.0",
-      "versionDate": "2026-12-26T05:18:41Z",
-      "versionDescription": "- A new look: bigger pictures grouped by day, a Backup page with a progress ring, and a strip of previews under each photo.\n- Collections sort themselves: On this day, Favorites, Videos, Live Photos, Screenshots and more.\n- Years and Months, and a search for months, names and kinds.\n- Light and dark mode, or the same as your iPhone, under Settings.\n- Backup shows its speed and about how long it still takes.\n- Copy a link straight from the Files page.\n- About Perch, with the project on GitHub and credits.",
-      "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.2.0/Perch.ipa",
-      "size": 1090073,
+      "version": "1.3.0",
+      "versionDate": "2026-12-27T06:24:06Z",
+      "versionDescription": "- Files: select several at once to copy their links, favorite or delete them.\n- Files: paste a copied picture, GIF or video with + → Paste.\n- Hold a finger on any picture to see all of it. GIFs play right there.\n- Files scrolls more smoothly with many uploads.\n- The ring on the Backup page is full as soon as everything is backed up.",
+      "downloadURL": "https://github.com/Imaginairium/perch/releases/download/ios-1.3.0/Perch.ipa",
+      "size": 1138418,
       "screenshotURLs": [
         "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/photos.jpg",
         "https://raw.githubusercontent.com/Imaginairium/perch/main/ios/screens/viewer.jpg",
