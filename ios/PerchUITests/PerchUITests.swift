@@ -191,6 +191,7 @@ final class PerchUITests: XCTestCase {
         need(cloud, 20)
         sleep(2)
         shot("12-only-in-perch")
+        for _ in 0..<4 where !cloud.isHittable { app.swipeUp(); sleep(1) } // they are the oldest, below what fits on screen
         cloud.tap()
         need(app.buttons["Copy link"])
         sleep(3)
