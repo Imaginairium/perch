@@ -291,6 +291,11 @@ struct Memory: Identifiable { var id: Int; var items: [Item] }
             if missed { rebuild() }
         }
     }
+    /// Puts what just arrived on screen without the usual second of waiting.
+    func catchUp() async {
+        if building != nil { rebuild(now: true) }
+        await building?.value
+    }
     private nonisolated static func build(_ assets: PHFetchResult<PHAsset>, _ remote: [String: RemotePhoto], _ known: [String: (id: String, modified: Int64)]) -> [Item] {
         var here = Set<String>()
         var list: [Item] = []

@@ -3,6 +3,14 @@
 FlareStore and the release page show the newest version's notes, so write them for the person who uses the app.
 Each version needs a heading like the ones below.
 
+## 1.3.0
+
+- Files: select several at once to copy their links, favorite or delete them.
+- Files: paste a copied picture, GIF or video with + → Paste.
+- Hold a finger on any picture to see all of it. GIFs play right there.
+- Files scrolls more smoothly with many uploads.
+- The ring on the Backup page is full as soon as everything is backed up.
+
 ## 1.2.0
 
 - A new look: bigger pictures grouped by day, a Backup page with a progress ring, and a strip of previews under each photo.
