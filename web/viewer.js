@@ -25,9 +25,10 @@ export function createViewer(root, { grid, links, onEdit, onDelete, onMenu, onCo
   function fit(m) {
     const small = innerWidth < 700;
     const pad = small ? 10 : 76;
-    const top = small ? 124 : 88;
+    const top = small ? 78 : 88;
+    const bottom = small ? 92 : 28;
     const maxW = innerWidth - pad * 2;
-    const maxH = innerHeight - top - 28;
+    const maxH = innerHeight - top - bottom;
     const k = Math.min(maxW / m.w, maxH / m.h, Math.max(1, Math.min(2, 360 / Math.max(m.w, m.h))));
     const w = m.w * k;
     const h = m.h * k;

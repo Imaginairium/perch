@@ -2,6 +2,13 @@
 
 Versions of the server and site. The iPhone app has [its own list](ios/CHANGELOG.md).
 
+## 0.10.0
+
+- A copy-link button on every file in the gallery, so you don't have to open it first.
+- On a phone, the full-screen view has its buttons at the bottom, and Files takes up less room above your pictures.
+- Favorites shows files from every device together.
+- Tidier Files and Settings pages.
+
 ## 0.9.0
 
 - Uploads from your iPhone and your PC are kept apart, with a view of everything together.

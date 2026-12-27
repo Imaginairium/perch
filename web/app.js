@@ -65,8 +65,8 @@ const open = (from) => (id) => {
   active = from();
   viewer.open(id);
 };
-const grid = createGrid($('#grid'), { onOpen: open(() => grid), onSelect: showSelection, onMenu: fileMenu(() => grid) });
-const recent = createGrid($('#recent'), { onOpen: open(() => recent), onMenu: fileMenu(() => recent) });
+const grid = createGrid($('#grid'), { onOpen: open(() => grid), onSelect: showSelection, onMenu: fileMenu(() => grid), onCopy: (id) => copyMany([id]) });
+const recent = createGrid($('#recent'), { onOpen: open(() => recent), onMenu: fileMenu(() => recent), onCopy: (id) => copyMany([id]) });
 const top = createGrid($('#top'), { onOpen: open(() => top), onMenu: fileMenu(() => top) });
 top.options({ view: 'table', groupDays: false });
 active = grid;
@@ -254,8 +254,9 @@ let split = false; // there is nothing to keep apart until a phone has sent some
 function pool() {
   const files = [...all.values()];
   if (!split) return files;
-  if (device === 'pc') return files.filter((m) => m.source !== 'phone');
-  const mine = device === 'all' ? files : files.filter((m) => m.source === 'phone');
+  const from = page === 'favorites' ? 'all' : device; // favorites come from everywhere
+  if (from === 'pc') return files.filter((m) => m.source !== 'phone');
+  const mine = from === 'all' ? files : files.filter((m) => m.source === 'phone');
   const shown = new Set(mine.map((m) => m.id));
   return mine.concat(photos.list().filter((p) => !shown.has(p.shared))); // a shared photo is there once, as the copy with the link
 }
@@ -276,11 +277,11 @@ for (const el of switches) {
 function paintDevices() {
   split ||= photos.size > 0 || [...all.values()].some((m) => m.source === 'phone');
   for (const el of switches) {
-    el.hidden = !split;
+    el.hidden = !split || (page === 'favorites' && el.closest('.tools') !== null);
     $$('button', el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.device === device));
     slidePill(el);
   }
-  $('#filters [data-filter=link]').hidden = !split;
+  $('#filters [data-filter=link]').hidden = !split || (device === 'pc' && page !== 'favorites'); // there, every file has a link
 }
 
 /* ---------- Pages ---------- */
@@ -355,7 +356,7 @@ function update(animate = true) {
   const was = empty.hidden;
   empty.hidden = list.length > 0;
   if (empty.hidden) return;
-  const where = !split || device === 'all' ? '' : device === 'phone' ? ' from your iPhone' : ' from your PC';
+  const where = !split || device === 'all' || page === 'favorites' ? '' : device === 'phone' ? ' from your iPhone' : ' from your PC';
   empty.innerHTML = !all.size && !photos.size ? firstTime
     : query ? `<h2>No match for “${esc(query)}”</h2><p>Search looks at names. Try fewer letters.</p>`
       : filter === 'locked' ? '<h2>Nothing is locked</h2><p>Right-click a file and choose “Lock with a password”.</p>'
