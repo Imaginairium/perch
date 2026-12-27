@@ -1,0 +1,67 @@
+{
+  "name": "perch-desktop",
+  "productName": "Perch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Your Perch GIFs, one shortcut away in Discord and everywhere else",
+  "author": "Perch",
+  "license": "MIT",
+  "homepage": "https://github.com/Imaginairium/perch",
+  "main": "main/index.js",
+  "scripts": {
+    "shared": "node shared.mjs",
+    "prestart": "node shared.mjs",
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "predist": "node shared.mjs",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@fontsource-variable/onest": "^5.3.2",
+    "electron-updater": "^6.8.11",
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.perch.desktop",
+    "productName": "Perch",
+    "copyright": "MIT License",
+    "files": [
+      "main/**",
+      "ui/**",
+      "build/icon.png",
+      "package.json",
+      "!node_modules/koffi/{doc,vendor}/**",
+      "!node_modules/@fontsource-variable/onest/**",
+      "node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Perch-Setup.${ext}",
+      "deleteAppDataOnUninstall": true
+    },
+    "publish": {
+      "provider": "generic",
+      "url": "https://raw.githubusercontent.com/Imaginairium/perch/desktop-source"
+    }
+  }
+}

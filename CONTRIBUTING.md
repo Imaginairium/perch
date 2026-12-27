@@ -23,6 +23,7 @@ Uploads go to `data/`. Set `DATA_DIR` to use another folder and `PORT` for anoth
 | `server/` | The server: Fastify and Node's built-in SQLite |
 | `web/` | The site: plain HTML, CSS and JavaScript with no build step |
 | `ios/` | The iPhone app, in SwiftUI |
+| `desktop/` | The Windows app, in Electron |
 | `test/` | Tests for the server, for updates from older versions and for the finished Docker image |
 
 Good places to start: `web/themes.js` lists the themes, `web/app.css` holds the styling, `web/ui.js` holds the animations,
@@ -41,5 +42,8 @@ publishes it as `latest` and as that version.
 
 **iPhone app:** raise `MARKETING_VERSION` in `ios/project.yml` and describe it in `ios/CHANGELOG.md`. A push to main then
 publishes the IPA and updates the source.
+
+**Windows app:** raise `version` in `desktop/package.json` (`npm version --no-git-tag-version`) and describe it in
+`desktop/CHANGELOG.md`. A push to main tries it on Windows, publishes the installer, and installed apps update themselves.
 
 `ios/test.sh` tries the app in a simulator against a real server.
