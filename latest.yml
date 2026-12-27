@@ -1,0 +1,8 @@
+version: 1.0.0
+files:
+  - url: https://github.com/Imaginairium/perch/releases/download/desktop-1.0.0/Perch-Setup.exe
+    sha512: qWTRwKpeLenjmPXjNA8NJokLeLjNs49gDL4QN1KUjz1Q1+TCIxe0g0NZMM1xVo7glfwSOXiWXwtmmOy33mHG6A==
+    size: 113565863
+path: https://github.com/Imaginairium/perch/releases/download/desktop-1.0.0/Perch-Setup.exe
+sha512: qWTRwKpeLenjmPXjNA8NJokLeLjNs49gDL4QN1KUjz1Q1+TCIxe0g0NZMM1xVo7glfwSOXiWXwtmmOy33mHG6A==
+releaseDate: '2026-12-27T06:11:21.548Z'
