@@ -1,0 +1,83 @@
+# Builds the Windows app and tries it on a real Windows desktop, shortcut, pasting and updating included.
+# On main, each new version in desktop/package.json also becomes a release, and installed apps update themselves.
+name: Windows app
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['desktop/**', 'web/themes.js', 'web/ui.js', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm ci && npm install --no-save playwright-core
+        working-directory: desktop
+      - run: npm test
+        working-directory: desktop
+      - name: Build the installer, and a newer one to try updating with
+        working-directory: desktop
+        run: |
+          npm run dist
+          npx electron-builder --win --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=dist-next >/dev/null
+          ls -la dist; cat dist/latest.yml
+      - name: Install it
+        working-directory: desktop
+        run: |
+          MSYS_NO_PATHCONV=1 dist/Perch-Setup.exe /S
+          app="$(cygpath -u "$LOCALAPPDATA")/Programs/perch-desktop/Perch.exe"
+          for i in $(seq 60); do [ -f "$app" ] && break; sleep 1; done
+          sleep 3; ls "$(dirname "$app")"
+          echo "APP=$(cygpath -m "$app")" >>"$GITHUB_ENV"
+      - run: node test/try.mjs "$APP"
+        working-directory: desktop
+      - run: node test/update.mjs "$APP" dist-next 99.0.0
+        working-directory: desktop
+      - name: Print the pictures, for those who can read this log but not download the files
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          cd desktop/test-shots && node -e "const s=require('../../node_modules/sharp');Promise.all(require('fs').readdirSync('.').filter(f=>f.endsWith('.png')).map(f=>s(f).jpeg({quality:80}).toFile(f.replace('.png','.jpg'))))"
+          tar cf s.tar *.jpg; echo BEGIN-SHOTS; base64 -w 4000 s.tar; echo END-SHOTS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Perch-Setup
+          path: |
+            desktop/dist/Perch-Setup.exe
+            desktop/dist/Perch-Setup.exe.blockmap
+            desktop/dist/latest.yml
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: Perch-Setup, path: out }
+      - name: Publish the installer once per version, then tell installed apps
+        run: |
+          v=$(jq -r .version desktop/package.json)
+          if gh release view "desktop-$v" >/dev/null 2>&1; then echo "$v is out already"; exit 0; fi
+          awk -v v="## $v" '$0==v{on=1;next} /^## /{on=0} on' desktop/CHANGELOG.md >notes.md
+          grep -q . notes.md || { echo "desktop/CHANGELOG.md says nothing about $v"; exit 1; }
+          gh release create "desktop-$v" out/Perch-Setup.exe out/Perch-Setup.exe.blockmap --latest=false --title "Perch for Windows $v" --notes-file notes.md
+          sed "s|: Perch-Setup.exe|: https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-$v/Perch-Setup.exe|" out/latest.yml >latest.yml
+          cat latest.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q origin desktop-source; then git worktree add -q ../source FETCH_HEAD; else git worktree add -q --detach ../source && git -C ../source checkout -q --orphan desktop-source && git -C ../source rm -rfq .; fi
+          cp latest.yml ../source/
+          cd ../source
+          git add latest.yml
+          git diff --cached --quiet || { git commit -qm "Windows app $v"; git push origin HEAD:refs/heads/desktop-source; }
