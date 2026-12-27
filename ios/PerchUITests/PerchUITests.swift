@@ -156,6 +156,20 @@ final class PerchUITests: XCTestCase {
         need(fromPC)
         need(ours)
         shot("09-files-everything")
+        app.buttons["Select"].tap()
+        app.buttons.matching(identifier: "file").element(boundBy: 0).tap()
+        app.buttons.matching(identifier: "file").element(boundBy: 1).tap()
+        need(app.staticTexts["2 selected"])
+        shot("09-files-selected")
+        app.buttons["Copy links"].tap()
+        need(app.staticTexts["2 links copied"], 40)
+        need(app.tabBars.buttons["Backup"])
+        app.buttons.matching(identifier: "file").element(boundBy: 0).press(forDuration: 1.5)
+        need(app.buttons["Delete…"])
+        sleep(1)
+        shot("09-files-peek")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        sleep(1)
 
         tab("Backup")
         let free = app.buttons["Free up space on this iPhone"].firstMatch
@@ -177,6 +191,7 @@ final class PerchUITests: XCTestCase {
         need(cloud, 20)
         sleep(2)
         shot("12-only-in-perch")
+        for _ in 0..<4 where !cloud.isHittable { app.swipeUp(); sleep(1) } // they are the oldest, below what fits on screen
         cloud.tap()
         need(app.buttons["Copy link"])
         sleep(3)

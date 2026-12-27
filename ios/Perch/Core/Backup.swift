@@ -100,6 +100,7 @@ import SwiftUI
                 await Task.detached(priority: .utility) { Stager.tidy(keep: Set(list.map(Stager.folderName))) }.value
                 left = list.count
                 if list.isEmpty {
+                    await Library.shared.catchUp() // so the ring is full when the page says so
                     state = .done
                     lastDone = .now
                     UserDefaults.standard.set(lastDone, forKey: "lastDone")

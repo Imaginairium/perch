@@ -52,7 +52,7 @@ struct AboutView: View {
         ("Zipline", "Inspiration", "https://github.com/diced/zipline"), ("Fireshare", "Inspiration", "https://github.com/ShaneIsrael/fireshare"),
         ("sharp", "Pictures", "https://github.com/lovell/sharp"), ("FFmpeg", "Video", "https://github.com/FFmpeg/FFmpeg"), ("libheif", "iPhone photos", "https://github.com/strukturag/libheif"), ("Fastify", "Server", "https://github.com/fastify/fastify"),
     ]
-    private static let news = ["Collections that sort themselves, with On this day", "Years and Months, and a search", "A strip of previews under each photo", "Backup shows its speed and the time left", "Light and dark mode"]
+    private static let news = ["Select several files to copy their links, favorite or delete them", "Paste a copied picture or GIF into Files", "Hold a finger on a picture to see all of it, and GIFs play", "Files scrolls more smoothly with many uploads"]
 
     var body: some View {
         Form {

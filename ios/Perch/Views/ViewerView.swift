@@ -16,6 +16,11 @@ enum Media: Identifiable, Hashable {
     var version: Int64 { asset?.changedAt ?? 0 }
     var isVideo: Bool { item?.isVideo ?? (file?.kind == "video") }
     var isGif: Bool { asset == nil && (remote?.kind ?? file?.kind) == "gif" }
+    /// Width divided by height.
+    var ratio: CGFloat {
+        let (w, h) = asset.map { ($0.pixelWidth, $0.pixelHeight) } ?? remote.map { ($0.w, $0.h) } ?? file.map { ($0.w, $0.h) } ?? (1, 1)
+        return w > 0 && h > 0 ? CGFloat(w) / CGFloat(h) : 1
+    }
     var date: Date { item?.date ?? file!.date }
     var isFavorite: Bool { item?.isFavorite ?? file!.fav }
     var tint: Color? { asset == nil ? Color(hex: remote?.color ?? file?.color) : nil }

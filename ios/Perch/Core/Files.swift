@@ -66,6 +66,32 @@ import UniformTypeIdentifiers
     }
 }
 
+/// Pictures, GIFs and videos on the clipboard. iOS asks before the app may read them.
+enum Clipboard {
+    private static let kinds: [UTType] = [.gif, .movie, .image] // a copied GIF often comes with a still picture too
+    static func files() -> [() async throws -> URL] {
+        UIPasteboard.general.itemProviders.compactMap { (p: NSItemProvider) -> (() async throws -> URL)? in
+            let types = p.registeredTypeIdentifiers.compactMap { UTType($0) }
+            guard let type = kinds.lazy.compactMap({ k in types.first { $0.conforms(to: k) } }).first else { return nil }
+            return { try await file(p, type) }
+        }
+    }
+    private static func file(_ p: NSItemProvider, _ type: UTType) async throws -> URL {
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let name = "Pasted \(day.string(from: .now)).\(type.preferredFilenameExtension ?? "png")"
+        return try await withCheckedThrowingContinuation { go in
+            _ = p.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                go.resume(with: Result {
+                    guard let url else { throw error ?? PhotoError(message: "This couldn't be pasted") }
+                    return try Picked(copy: url, name: name).url // iOS removes its own file right after this
+                })
+            }
+        }
+    }
+}
+
 /// A picked photo or video, copied to a place the app may read.
 struct Picked: Transferable {
     let url: URL
@@ -73,10 +99,10 @@ struct Picked: Transferable {
         FileRepresentation(importedContentType: .movie) { try Self(copy: $0.file) }
         FileRepresentation(importedContentType: .image) { try Self(copy: $0.file) }
     }
-    init(copy file: URL) throws {
+    init(copy file: URL, name: String? = nil) throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        url = dir.appendingPathComponent(file.lastPathComponent)
+        url = dir.appendingPathComponent(name ?? file.lastPathComponent)
         try FileManager.default.copyItem(at: file, to: url)
     }
 }

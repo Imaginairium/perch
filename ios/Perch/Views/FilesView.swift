@@ -15,19 +15,23 @@ struct FilesView: View {
     @State private var pickPhotos = false
     @State private var pickFiles = false
     @State private var open: Opened?
-    @State private var deleting: Media?
+    @State private var deleting: [Media]?
+    @State private var picking = false
+    @State private var chosen: Set<String> = []
+    @State private var busy: String?
+    @State private var canSplit = false
     @Namespace private var space
     private struct Opened: Identifiable { let id: String; let items: [Media] }
 
     /// What decides which files are on screen.
     private struct Choice: Equatable { var origin: Origin; var kind: String; var search: String; var files: [FileItem]; var photos: Int }
-    /// Servers before 0.9 don't say where a file came from, so there is nothing to choose.
-    private var canSplit: Bool { files.items.allSatisfy { $0.source != nil } }
+    private var selected: [Media] { shown.filter { chosen.contains($0.id) } }
 
     private func choose() {
         func takes(_ kindOf: String, _ fav: Bool, _ name: String) -> Bool {
             (kind == "all" || kind == "link" || (kind == "fav" ? fav : kindOf == kind)) && (search.isEmpty || name.localizedCaseInsensitiveContains(search))
         }
+        canSplit = files.items.allSatisfy { $0.source != nil } // servers before 0.9 don't say where a file came from
         let from = canSplit ? origin : .all
         let uploads = files.items.filter { (from == .all || $0.source == (from == .pc ? "pc" : "phone")) && takes($0.kind, $0.fav, $0.name) }
         var photos: [Item] = []
@@ -64,7 +68,7 @@ struct FilesView: View {
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 12), count: n), spacing: 16) {
                         ForEach(shown) { m in
-                            card(m, side).contextMenu { menu(m) }
+                            card(m, side)
                         }
                     }
                     .padding(16)
@@ -75,7 +79,7 @@ struct FilesView: View {
             }
             .navigationTitle("Files")
             .searchable(text: $search, prompt: "Search names")
-            .toolbar {
+            .toolbar { if picking { pickingBar } else {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Picker("Show", selection: $kind) {
@@ -83,13 +87,16 @@ struct FilesView: View {
                         }
                     } label: { Label("Show", systemImage: kind == "all" ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") }
                 }
+                ToolbarItem(placement: .topBarTrailing) { Button("Select", systemImage: "checkmark.circle") { withAnimation(.snappy) { picking = true } }.disabled(shown.isEmpty) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button("Paste", systemImage: "doc.on.clipboard", action: paste)
                         Button("Photos", systemImage: "photo") { pickPhotos = true }
                         Button("Files", systemImage: "folder") { pickFiles = true }
                     } label: { Label("Upload", systemImage: "plus") }
                 }
-            }
+            } }
+            .toolbar(picking ? .hidden : .automatic, for: .tabBar)
             .photosPicker(isPresented: $pickPhotos, selection: $picked, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
             .fileImporter(isPresented: $pickFiles, allowedContentTypes: [.image, .movie], allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
@@ -107,15 +114,17 @@ struct FilesView: View {
                     return f.url
                 } })
             }
-            .confirmationDialog("Delete this file?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
-                if let i = m.item { DeleteButtons(items: [i]) { _ in } } else if let f = m.file {
-                    Button("Delete", role: .destructive) { Task { await attempt { try await files.delete([f]) } } }
-                }
-            } message: { m in if let i = m.item { DeleteButtons.explain([i]) } else { Text("Its link stops working right away.") } }
+            .confirmationDialog(deleting?.count == 1 ? "Delete this file?" : "Delete \(deleting?.count ?? 0) files?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { list in
+                Button("Delete from Perch", role: .destructive) { delete(list) }
+            } message: { list in
+                Text((list.contains { $0.file != nil } ? "Links to \(list.count == 1 ? "it" : "them") stop working right away. " : "") + "Perch keeps deleted files for \(counted(Session.shared.site.trashDays ?? 7, "day")).")
+            }
         }
         .task { await files.refresh() }
         .onChange(of: Choice(origin: origin, kind: kind, search: search, files: files.items, photos: library.inPerchVersion), initial: true) { choose() }
         .fullScreenCover(item: $open) { o in ViewerView(items: o.items, start: o.id).zoomed(o.id, space) }
+        .overlay { if let busy { Working(text: busy) } }
+        .sensoryFeedback(.selection, trigger: chosen.count)
     }
 
     @ViewBuilder private var empty: some View {
@@ -129,7 +138,7 @@ struct FilesView: View {
         let kind = m.file?.kind ?? m.remote?.kind ?? "image"
         let locked = m.file?.locked ?? false
         return VStack(alignment: .leading, spacing: 6) {
-            Button { open = Opened(id: m.id, items: shown) } label: {
+            Button { tap(m) } label: {
                 Thumb(media: m, side: side, height: side * 0.75).clipShape(.rect(cornerRadius: 18))
                 .overlay(alignment: .bottomTrailing) {
                     HStack(spacing: 5) {
@@ -142,6 +151,15 @@ struct FilesView: View {
                     .background(.black.opacity(m.isFavorite || locked || kind != "image" ? 0.55 : 0), in: .capsule).padding(8)
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if picking {
+                    Image(systemName: chosen.contains(m.id) ? "checkmark.circle.fill" : "circle").symbolRenderingMode(.palette).foregroundStyle(.white, Session.shared.tint)
+                        .font(.title2).shadow(radius: 2).contentTransition(.symbolEffect(.replace)).padding(8).allowsHitTesting(false)
+                }
+            }
+            .opacity(picking && !chosen.contains(m.id) ? 0.75 : 1)
+            .contextMenu { if !picking { menu(m) } } preview: { Peek(media: m) }
+            .accessibilityAddTraits(picking && chosen.contains(m.id) ? .isSelected : [])
             .buttonStyle(Press()).source(m.id, space).accessibilityLabel(m.file?.name ?? m.remote?.name ?? "File").accessibilityIdentifier("file")
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -153,7 +171,7 @@ struct FilesView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if let f = m.file {
+                if let f = m.file, !picking {
                     Button { copy(Session.shared.link(f)) } label: { Image(systemName: "link").font(.subheadline.bold()).frame(width: 38, height: 38).background(Session.shared.tint.opacity(0.14), in: .circle) }
                         .buttonStyle(.plain).foregroundStyle(Session.shared.tint).accessibilityLabel("Copy link to \(f.name)")
                 }
@@ -175,8 +193,76 @@ struct FilesView: View {
             Button("Copy link", systemImage: "link") { Task { await attempt { copy(try await publicLink(i)) } } }
             Button(i.isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: i.isFavorite ? "heart.slash" : "heart") { Task { await attempt { try await library.setFavorite([i], !i.isFavorite) } } }
         }
+        Button("Select", systemImage: "checkmark.circle") { withAnimation(.snappy) { picking = true; chosen = [m.id] } }
         Divider()
-        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = m }
+        Button("Delete…", systemImage: "trash", role: .destructive) { deleting = [m] }
+    }
+
+    // MARK: Several at once
+    @ToolbarContentBuilder private var pickingBar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            let all = !shown.isEmpty && chosen.count == shown.count
+            Button(all ? "Deselect all" : "Select all") { chosen = all ? [] : Set(shown.map(\.id)) }
+        }
+        ToolbarItem(placement: .principal) { Text(chosen.isEmpty ? "Choose files" : "\(chosen.count.formatted()) selected").font(.headline).contentTransition(.numericText()) }
+        ToolbarItem(placement: .topBarTrailing) { Button("Done", action: stop) }
+        ToolbarItemGroup(placement: .bottomBar) {
+            Group {
+                Button("Copy links", systemImage: "link") { links(selected) }
+                Spacer()
+                Button("Favorite", systemImage: "heart") { favorite(selected) }
+                Spacer()
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = selected }
+            }
+            .disabled(chosen.isEmpty)
+        }
+    }
+    private func tap(_ m: Media) {
+        if !picking { open = Opened(id: m.id, items: shown) } else if chosen.remove(m.id) == nil { chosen.insert(m.id) }
+    }
+    private func stop() { withAnimation(.snappy) { picking = false; chosen = [] } }
+    private func links(_ list: [Media]) {
+        Task {
+            await attempt {
+                defer { busy = nil }
+                var made: [String] = []
+                for (n, m) in list.enumerated() {
+                    if let f = m.file { made.append(Session.shared.link(f)) } else if let i = m.item {
+                        busy = "Making links, \(n + 1) of \(list.count)"
+                        made.append(try await publicLink(i))
+                    }
+                }
+                copy(made.joined(separator: "\n"), made.count == 1 ? "Link copied" : "\(made.count) links copied")
+                stop()
+            }
+        }
+    }
+    private func favorite(_ list: [Media]) {
+        let on = !list.allSatisfy(\.isFavorite)
+        Task {
+            await attempt {
+                busy = "Saving"
+                defer { busy = nil }
+                for f in list.compactMap(\.file) where f.fav != on { try await files.edit(f, ["fav": on]) }
+                let photos = list.compactMap(\.item)
+                if !photos.isEmpty { try await library.setFavorite(photos, on) }
+                stop()
+            }
+        }
+    }
+    private func delete(_ list: [Media]) {
+        Task {
+            await attempt {
+                let (uploads, photos) = (list.compactMap(\.file), list.compactMap(\.remote))
+                if !uploads.isEmpty { try await files.delete(uploads) }
+                if !photos.isEmpty { try await library.deleteFromPerch(photos) }
+                stop()
+            }
+        }
+    }
+    private func paste() {
+        let list = Clipboard.files()
+        if list.isEmpty { Toast.shared.show("Copy a picture, GIF or video first", bad: true) } else { send(list) }
     }
     private func send(_ list: [() async throws -> URL]) {
         if origin == .pc { origin = .phone } // so you see it arrive

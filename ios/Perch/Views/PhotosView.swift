@@ -1,3 +1,4 @@
+import ImageIO
 import Photos
 import SwiftUI
 
@@ -220,7 +221,7 @@ struct Gallery<Top: View>: View {
     private func tile(_ item: Item, _ side: CGFloat) -> some View {
         Button { tap(item) } label: { Tile(item: item, side: side, picked: picking ? picked.contains(item.id) : nil).clipShape(.rect(cornerRadius: n > 4 ? 6 : 12)) }
             .buttonStyle(Press()).source(item.id, space)
-            .contextMenu { if !picking { menu([item]) } }
+            .contextMenu { if !picking { menu([item]) } } preview: { Peek(media: .photo(item)) }
             .accessibilityLabel(label(item)).accessibilityIdentifier("photo")
     }
     private func label(_ i: Item) -> String {
@@ -392,6 +393,43 @@ struct Tile: View {
 struct Press: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+/// What you see while holding a finger on a picture: all of it, and GIFs play.
+struct Peek: View {
+    let media: Media
+    @State private var image: UIImage?
+    @State private var player = GifPlayer()
+    private var size: CGSize {
+        let ratio = min(max(media.ratio, 0.5), 2.2)
+        return ratio > 0.8 ? CGSize(width: 340, height: 340 / ratio) : CGSize(width: 430 * ratio, height: 430)
+    }
+    var body: some View {
+        Rectangle().fill(media.tint ?? Color(.secondarySystemBackground))
+            .overlay { if let i = player.frame ?? image { Image(uiImage: i).resizable().scaledToFill() } }
+            .frame(width: size.width, height: size.height).clipped()
+            .task {
+                if let a = media.asset { for await i in Pictures.shared.thumb(a, side: 1100) { image = i }; return }
+                if let t = media.thumbPath { image = await Pictures.shared.thumb(path: t) }
+                if media.isGif, let path = media.fullPath { await player.play(path) }
+            }
+            .onDisappear { player.stop() }
+    }
+}
+@MainActor @Observable final class GifPlayer {
+    private(set) var frame: UIImage?
+    @ObservationIgnored private var stopped = false
+    func stop() { stopped = true }
+    func play(_ path: String) async {
+        let api = Session.shared.api
+        guard let data = try? await api.data(api.request("GET", path)), !stopped else { return }
+        _ = CGAnimateImageDataWithBlock(data as CFData, nil) { [weak self] _, picture, stop in
+            MainActor.assumeIsolated { // it always calls back on the main thread
+                guard let self, !self.stopped else { stop.pointee = true; return }
+                self.frame = UIImage(cgImage: picture)
+            }
+        }
     }
 }
 
