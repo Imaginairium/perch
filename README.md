@@ -11,7 +11,7 @@ Upload with ShareX, share links that look right in Discord, and back up your iPh
 [![MIT license](https://img.shields.io/badge/license-MIT-ff5c6c)](LICENSE)
 [![iPhone app](https://github.com/Imaginairium/perch/actions/workflows/ios.yml/badge.svg?branch=main)](https://github.com/Imaginairium/perch/actions/workflows/ios.yml)
 
-[Install](#install) · [iPhone app](#iphone-app) · [Guides](#guides) · [What's new](CHANGELOG.md)
+[Install](#install) · [iPhone app](#iphone-app) · [Windows app](docs/windows.md) · [Guides](#guides) · [What's new](CHANGELOG.md)
 
 <img src="docs/images/home.webp" alt="Perch's Home page, with counts of files and opens above a gallery of recent uploads">
 
@@ -22,6 +22,8 @@ Upload with ShareX, share links that look right in Discord, and back up your iPh
 - **ShareX uploads.** Download one setup file and double-click it. New uploads slide into the open gallery by themselves.
 - **Discord previews that play.** Choose the title, text and color of the embed, or show just the picture. Perch makes a
   smaller copy of a video when Discord needs one, and keeps your original.
+- **GIFs in any program.** The [Windows app](docs/windows.md) opens your GIFs with a shortcut and pastes the one you pick into
+  Discord or anywhere else. New ShareX GIFs become favorites by themselves.
 - **iPhone backup.** The app sends your camera roll to a private library on your server, in original quality.
 - **A page worth sharing.** People who open your link can watch in full quality, copy the link, or download in the format they want.
 - **Locked files.** Put a password on any file. Discord then shows only "Locked file".

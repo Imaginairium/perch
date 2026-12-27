@@ -35,7 +35,7 @@
       "ui/**",
       "build/icon.png",
       "package.json",
-      "!node_modules/koffi/{src,doc,vendor}/**",
+      "!node_modules/koffi/{doc,vendor}/**",
       "!node_modules/@fontsource-variable/onest/**",
       "node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2"
     ],
