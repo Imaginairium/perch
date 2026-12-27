@@ -1,6 +1,7 @@
 # Using Perch
 
-Right-click a file for everything you can do with it, or press and hold on a phone. With several files selected, the menu works on all of them.
+Right-click a file for everything you can do with it, or press and hold on a phone. The link button on a file copies
+its link right away. With several files selected, the menu works on all of them.
 
 ## Locking a file
 
@@ -17,7 +18,7 @@ your site to ShareX as a URL shortener.
 ## Photos, PC and iPhone
 
 **Files** holds what you share, and every file there has a link. **PC**, **iPhone** and **Everything** show where uploads came
-from. If one is in the wrong place, move it from its menu.
+from. If one is in the wrong place, move it from its menu. **Favorites** always shows every device.
 
 **Photos** is the private library that the [iPhone app](iphone.md) fills. Nothing in it has a public link.
 

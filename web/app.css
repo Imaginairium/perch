@@ -83,7 +83,7 @@ option{background:var(--panel);color:var(--ink)}
 .grid{position:relative;transition:transform .45s var(--glide)}
 .grid>*{position:absolute;left:0;top:0;transform-origin:0 0}
 .grid>h2{padding-top:12px;pointer-events:none}
-.tile{overflow:hidden;border-radius:var(--r);contain:strict;user-select:none;-webkit-touch-callout:none}
+.tile{container-type:inline-size;overflow:hidden;border-radius:var(--r);contain:strict;user-select:none;-webkit-touch-callout:none}
 .leaving{pointer-events:none}
 .open{position:absolute;inset:0;width:100%;height:100%;border-radius:var(--r);background:var(--tint)}
 .open:focus-visible{outline-offset:-3px}
@@ -110,10 +110,14 @@ option{background:var(--panel);color:var(--ink)}
 .tick:focus-visible,.picking .tick{opacity:1}
 .picked .tick svg{background:var(--accent);stroke:var(--on-accent);transform:scale(1.1)}
 .dots{right:0;top:0;width:44px;height:44px;justify-content:center;opacity:0;transition:opacity .15s}
+.grab{position:absolute;right:36px;top:0;width:40px;height:44px;display:flex;align-items:center;justify-content:center;color:#fff;opacity:0;transition:opacity .15s}
+:is(.grab,.dots):focus-visible{opacity:1}.grab svg{width:28px;height:28px;padding:6px;border-radius:50%;background:#111a}
 .dots svg{width:28px;height:28px;padding:4px;border-radius:50%;background:#111a}
 .picked .open img,.picked .open video{transform:scale(.88)}
 .picked .open{background:var(--fill)}
-@media(hover:hover){.tile:hover :is(.tick,.dots),[data-names=hover] .tile:hover .cap{opacity:1}.tile:not(.picked,.line):hover .open>*{transform:scale(1.035)}}
+@media(hover:none){.grab,.tile:not(.line) .dots,.grid:not(.picking) .tile:not(.line) .tick{display:none}}
+@container(max-width:126px){.grab{display:none}}
+@media(hover:hover){.tile:hover :is(.tick,.grab,.dots),[data-names=hover] .tile:hover .cap{opacity:1}.tile:not(.picked,.line):hover .open>*{transform:scale(1.035)}}
 
 /* Table view */
 .line{border-radius:min(var(--r),14px);container-type:inline-size}
@@ -204,7 +208,8 @@ option{background:var(--panel);color:var(--ink)}
 .panel small{display:block;font-size:14px;font-weight:400;margin-top:6px}
 .panel>.btn,.panel form .btn,.reset{justify-self:start}
 .panel [hidden]{display:none!important}
-.panel h2{margin-top:14px}
+.panel h2{margin-top:14px}.panel .head{margin:0}.panel .head h2{margin-bottom:0}
+.panel :is(h2,.head)+:not(form){margin-top:-12px}.panel :is(#work,#speed)>p{margin:0 0 6px}
 .reset{min-height:44px;color:var(--soft)}
 fieldset{border:0;padding:0;margin:0}
 legend,.field>span{padding:0;margin-bottom:8px;font-weight:600;font-size:15px;display:block}
@@ -357,6 +362,8 @@ progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress
   [data-nav=top] .tools{top:64px}
   [data-nav=top] .discord{top:156px}
 }
+/* With the PC and iPhone switch there is too much for one row, so the kinds of file get their own. */
+@media(max-width:1560px){.tools:has(.devices:not([hidden])){row-gap:4px}.tools:has(.devices:not([hidden])) #filters{order:6;flex:1 0 100%;margin-left:-6px}}
 @media(max-width:1020px){.split{grid-template-columns:minmax(0,1fr)}.discord{position:static;order:-1}}
 @media(max-width:760px){
   #app{display:block}
@@ -372,15 +379,20 @@ progress::-webkit-progress-bar{background:var(--fill)}progress::-webkit-progress
   #themes{grid-template-columns:repeat(3,minmax(0,1fr))}
   #mix span{display:block}
   #figures{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 12px}
-  .tools .chips:not(.icons){order:5;flex:1 0 100%;overflow-x:auto;scrollbar-width:none}
-  .tools h1{margin-right:auto}
+  .tools{gap:8px!important}.tools h1{flex:1 0 auto;margin:0;order:1}
+  .tools .devices{order:2;flex:none}.tools .devices button{flex:none;padding:0 10px}
+  .tools:not(:has(.devices:not([hidden]))) h1{flex-basis:100%}
+  .tools #sort{order:4;width:112px}.tools #views{order:5}.icons button{padding:0 8px}
+  .tools .chips:not(.icons,.devices){order:6!important;flex:1 0 100%;margin:0!important;overflow-x:auto;scrollbar-width:none}
   #page-home .head{flex-wrap:wrap;gap:10px}#page-home .devices{order:3;flex:1 0 100%}.devices button{flex:1}
-  .tools .search{order:4;flex:1 0 100%;max-width:none;margin:0}
+  .tools .search{order:3;flex:1 1 90px;min-width:0;max-width:none;margin:0;padding:0 12px}
   #selection,#toasts,#unsaved{margin-bottom:68px}
   #unsaved{left:var(--gutter);padding-left:16px}#unsaved .text{margin-right:auto}#unsaved .btn{padding:0 15px}
   .unsaved #toasts{bottom:90px}
-  .bar{flex-wrap:wrap;padding-top:max(8px,env(safe-area-inset-top))}.name{flex:1 0 100%;margin:0}
-  .bar .btn{margin-right:auto}
+  /* The name stays at the top, and the buttons move to where a thumb can reach them. */
+  .bar{inset:0;flex-wrap:wrap;align-content:space-between;pointer-events:none;background:none;padding-block:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-bottom))}
+  .bar>*{pointer-events:auto;order:3}.bar .name{order:1;flex:1 1 calc(100% - 60px);width:calc(100% - 60px);margin:0}.bar [data-do=close]{order:2;background:var(--fill)}
+  .bar .btn{flex:1;height:48px}
   .side{display:none}
   .line .cells{inset-inline-start:130px}
   #selection span{display:none}

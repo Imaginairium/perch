@@ -7,7 +7,7 @@ const ROW = { small: 130, cozy: 210, large: 310, huge: 440 };
 const LINE = 60; // height of one line in the table view
 const HEAD = 52;
 
-export function createGrid(root, { onOpen, onSelect, onMenu }) {
+export function createGrid(root, { onOpen, onSelect, onMenu, onCopy }) {
   let items = [];
   let opts = { view: 'rows', density: 'cozy', gap: 8, names: 'hover', groupDays: true, hoverPlay: true };
   const selectable = Boolean(onSelect);
@@ -104,6 +104,7 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
       ${table ? `<div class="cells"><b class="cap"></b><span>${kind}</span><span>${size(m.size)}</span><span>${m.w} × ${m.h}</span><span class="opens"></span><span>${new Date(m.created).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span></div>` : '<b class="cap"></b>'}
       <span class="marks"><i class="wait" title="Getting ready for Discord"></i><i class="is-locked">${icon('lock')}</i>${table || !badge ? '' : `<i class="tag">${badge}</i>`}<i class="fav">${icon('heart')}</i></span>
       ${selectable ? `<button class="tick">${icon('check')}</button>` : ''}
+      ${onCopy && !table && !m.photo ? `<button class="grab" tabindex="-1" aria-label="Copy link" title="Copy link">${icon('link')}</button>` : ''}
       <button class="dots" tabindex="-1" aria-label="More options">${icon('more')}</button>`;
     el.querySelector('.open').style.setProperty('--tint', m.color);
     const img = el.querySelector('img');
@@ -281,10 +282,20 @@ export function createGrid(root, { onOpen, onSelect, onMenu }) {
     if (!id) return;
     const dots = e.target.closest('.dots');
     if (dots) { const r = dots.getBoundingClientRect(); return menuFor(id, r.left, r.bottom + 4); }
+    const grab = e.target.closest('.grab');
+    if (grab && !selected.size) return copied(grab, id);
     if (selectable && (e.target.closest('.tick') || selected.size || e.shiftKey || e.ctrlKey || e.metaKey)) return toggle(id, e.shiftKey);
     stopPreview();
     onOpen(id);
   });
+
+  async function copied(button, id) {
+    if (await onCopy(id) === false) return;
+    clearTimeout(button.timer);
+    button.innerHTML = icon('check');
+    move(button.firstChild, [{ transform: 'scale(.4)' }, { transform: 'scale(1)' }], 460, SPRING);
+    button.timer = setTimeout(() => { button.innerHTML = icon('link'); }, 1400);
+  }
 
   /* Right-click, the menu key, or a long press on a touch screen. */
   function menuFor(id, x, y) {
