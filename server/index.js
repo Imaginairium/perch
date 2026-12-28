@@ -126,8 +126,11 @@ app.get('/api/hello', (req, reply) => {
 });
 
 /* ---------- Uploads ---------- */
-/* Phone or computer? The app has its own key. A browser says what it runs on; ShareX is always a computer. */
-const fromPhone = (req) => Boolean(auth.deviceOf(req)) || /iPhone|iPod|Android.+Mobile/.test(req.headers['user-agent'] || '');
+/* Phone or computer? The Windows app and browsers say what they run on. Any other app is the iPhone's; ShareX is always a computer. */
+const fromPhone = (req) => {
+  const agent = req.headers['user-agent'] || '';
+  return /iPhone|iPod|Android.+Mobile/.test(agent) || (!/Windows/.test(agent) && Boolean(auth.deviceOf(req)));
+};
 const arrived = new Map(); // upload id from the browser -> file id, for the last few hundred
 app.post('/api/upload', { preHandler: auth.uploader }, async (req, reply) => {
   // A browser that lost the connection sends the same file again. If the first try did arrive, use that one.

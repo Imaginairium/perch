@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="content-security-policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Perch</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="home">
+<header id="bar">
+  <img src="shared/icon.svg" width="26" height="26" alt="">
+  <div class="chips" id="tabs" role="group" aria-label="Pages" hidden><i class="pill"></i>
+    <button data-tab="library">Library</button><button data-tab="features">Features</button>
+  </div>
+  <button class="btn" id="new" hidden>Restart to update</button>
+</header>
+<main>
+  <section id="library" hidden><div id="away" hidden><h2>Can’t reach your Perch</h2><p>It opens by itself as soon as your server answers.</p><button class="btn quiet" id="retry">Try now</button></div></section>
+  <section id="features" hidden>
+    <form id="form"></form>
+    <div class="save" inert><p id="wrong" role="alert"></p><button class="btn quiet" type="button" id="undo">Undo</button><button class="btn" id="save" form="form">Save</button></div>
+  </section>
+  <section id="gate" hidden>
+    <form id="sign-in">
+      <img src="shared/icon.svg" width="64" height="64" alt="">
+      <h1>Your Perch, on your PC</h1>
+      <p id="note">Sign in to see your library, and to use your GIFs in any program.</p>
+      <label>Address<input name="address" placeholder="https://i.example.com" autocomplete="off" spellcheck="false" required></label>
+      <label>Password<input name="password" type="password" autocomplete="off" required></label>
+      <p id="denied" role="alert"></p>
+      <button class="btn">Sign in</button>
+      <p class="small">Perch starts with Windows and waits near the clock. You can change that under Features.</p>
+    </form>
+  </section>
+</main>
+<div id="toast" role="status"></div>
+<script type="module" src="home.js"></script>
+</body>
+</html>

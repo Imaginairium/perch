@@ -1,64 +1,15 @@
-import { arrange, choose, shortcutFrom, step } from './list.js';
-import { $, $$, calm, clock, esc, fillIcons, icon, OUT, SPRING } from './shared/ui.js';
-import { GITHUB } from './shared/credits.js';
-import { look } from './shared/themes.js';
+import { ask, attempt, dress, keycaps, slide, toast } from './common.js';
+import { arrange, choose, step } from './list.js';
+import { $, $$, calm, clock, fillIcons, icon, OUT, SPRING } from './shared/ui.js';
 
 const SMALL = 3e6; // GIFs up to this size play by themselves
-const html = document.documentElement;
-const ask = async (what, value) => {
-  const { ok, error } = await window.perch.ask(what, value);
-  if (error) throw new Error(error);
-  return ok;
-};
-const attempt = (what, value) => ask(what, value).catch((err) => toast(err.message));
-
 let s = await ask('state');
-let page = null, tab = null, chosen = 0, list = [], places = [], open = true;
+let tab = null, chosen = 0, list = [], places = [], open = true;
 const tiles = new Map(); // id -> its element, for the ones near what you see
-
-/* ---------- Small things ---------- */
-let toasting;
-function toast(text) {
-  const el = $('#toast');
-  el.textContent = text;
-  el.className = 'on';
-  clearTimeout(toasting);
-  toasting = setTimeout(() => { el.className = ''; }, 2400);
-}
-function slide(group) { // the pill behind the chosen button
-  const on = $('[aria-pressed=true]', group), pill = $('.pill', group);
-  if (on) Object.assign(pill.style, { transform: `translate(${on.offsetLeft}px,${on.offsetTop}px)`, width: `${on.offsetWidth}px`, height: `${on.offsetHeight}px` });
-}
-const keycaps = (shortcut) => shortcut.split('+').map((k) => `<kbd>${esc(k === 'Super' ? 'Win' : k)}</kbd>`).join('');
-
-function dress() {
-  const mine = s.look;
-  if (!mine) return;
-  const { mode, vars } = look(mine);
-  html.dataset.theme = mode;
-  html.dataset.corners = mine.corners;
-  html.dataset.motion = mine.motion;
-  for (const v of ['--bg', '--panel', '--ink', '--fill', '--soft']) html.style.removeProperty(v);
-  for (const [k, v] of Object.entries(vars)) html.style.setProperty(k, v);
-}
-
-/* ---------- Pages ---------- */
-function go(to) {
-  if (page === to) return;
-  if (page === 'settings') stopRecording();
-  page = to;
-  closeMenu();
-  for (const el of $$('section')) el.hidden = el.id !== to;
-  ask('pin', to !== 'pick'); // so you can fetch your password from another window
-  if (to === 'settings') fillSettings();
-  if (to === 'gate') { $('#sign-in').address.value ||= s.base || ''; $('#sign-in').address.focus(); }
-  if (to === 'pick') { slide($('#tabs')); draw(); $('#search').focus(); }
-}
 
 /* ---------- The picker ---------- */
 const scroll = $('#scroll'), grid = $('#grid');
 function draw() {
-  if (page !== 'pick') return;
   if (s.items && !tab) tab = s.items.some((m) => m.fav) ? 'fav' : 'gif';
   for (const b of $$('#tabs button')) b.setAttribute('aria-pressed', b.dataset.tab === (tab || 'fav'));
   slide($('#tabs'));
@@ -153,7 +104,7 @@ function empty() {
 }
 function hint() {
   $('#hint').innerHTML = s.online === false && s.items ? '<span class="off">Offline. Trying again by itself.</span>'
-    : `<span><kbd>Enter</kbd> paste</span><span><kbd>Shift</kbd><kbd>Enter</kbd> copy</span><span class="end">${s.shortcutWorks ? keycaps(s.settings.shortcut) : 'Shortcut taken. Pick one in Settings.'}</span>`;
+    : `<span><kbd>Enter</kbd> paste</span><span><kbd>Shift</kbd><kbd>Enter</kbd> copy</span><span class="end">${s.shortcutWorks ? keycaps(s.settings.shortcut) : 'Shortcut taken. Pick one in Features.'}</span>`;
 }
 async function pick(m, paste = true) {
   if (!m) return;
@@ -196,7 +147,7 @@ $('#empty').addEventListener('click', async (e) => {
   b.textContent = 'Adding…';
   await attempt('favAll');
 });
-$('#to-settings').addEventListener('click', () => go('settings'));
+$('#to-settings').addEventListener('click', () => attempt('home', 'features'));
 
 /* ---------- Right-click ---------- */
 const menu = $('#menu');
@@ -207,7 +158,7 @@ grid.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   select(list.indexOf(m), false);
   const row = (what, picture, text) => `<button role="menuitem" data-do="${what}">${icon(picture)}${text}</button>`;
-  menu.innerHTML = row('paste', 'chat', 'Paste') + row('copy', 'copy', 'Copy link') + row('fav', 'heart', m.fav ? 'Take out of favorites' : 'Add to favorites') + row('name', 'pencil', 'Rename') + row('show', 'open', 'Open in the browser');
+  menu.innerHTML = row('paste', 'check', 'Paste') + row('copy', 'copy', 'Copy link') + row('fav', 'heart', m.fav ? 'Take out of favorites' : 'Add to favorites') + row('name', 'pencil', 'Rename') + (s.settings.discord ? row('channel', 'chat', 'Send to your Discord channel') : '') + row('show', 'open', 'Open in the browser');
   menu.dataset.id = m.id;
   menu.hidden = false;
   menu.style.left = `${Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)}px`;
@@ -221,7 +172,7 @@ menu.addEventListener('click', (e) => {
   closeMenu();
   $('#search').focus();
   if (!m || !what) return;
-  ({ paste: () => pick(m), copy: () => pick(m, false), fav: () => favorite(m), name: () => rename(m), show: () => attempt('show', m.id) })[what]();
+  ({ paste: () => pick(m), copy: () => pick(m, false), fav: () => favorite(m), name: () => rename(m), show: () => attempt('show', m.id), channel: () => ask('toChannel', m.id).then(() => toast('Sent to Discord'), (err) => toast(err.message)) })[what]();
 });
 addEventListener('pointerdown', (e) => { if (!menu.contains(e.target)) closeMenu(); });
 function rename(m) {
@@ -251,16 +202,13 @@ function rename(m) {
 
 /* ---------- Keys ---------- */
 addEventListener('keydown', (e) => {
-  if (recording) return;
   if (e.key === 'Escape') {
     if (!menu.hidden) { closeMenu(); $('#search').focus(); }
-    else if (page === 'settings') go('pick');
-    else if ($('#search').value && page === 'pick') { $('#search').value = ''; draw(); }
+    else if ($('#search').value) { $('#search').value = ''; draw(); }
     else ask('hide');
     e.preventDefault();
     return;
   }
-  if (page !== 'pick') return;
   if (!menu.hidden) {
     const all = $$('button', menu), at = all.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { all.at((at + (e.key === 'ArrowDown' ? 1 : -1)) % all.length).focus(); e.preventDefault(); }
@@ -272,108 +220,9 @@ addEventListener('keydown', (e) => {
   else if (!typing && e.key.length === 1 && !e.ctrlKey && !e.altKey) $('#search').focus();
 });
 
-/* ---------- Settings: nothing changes until you press Save ---------- */
-let draft = {}, recording = false;
-const form = $('#form');
-const seg = (name, options) => `<div class="chips" data-name="${name}" role="group"><i class="pill"></i>${options.map(([v, t]) => `<button type="button" data-value="${v}">${t}</button>`).join('')}</div>`;
-const row = (title, text, control) => `<div class="row"><div><b>${title}</b><p>${text}</p></div>${control}</div>`;
-const toggle = (name) => `<button type="button" class="switch" role="switch" data-name="${name}"><i></i></button>`;
-function fillSettings() {
-  draft = { ...s.settings };
-  $('#wrong').textContent = '';
-  form.innerHTML = row('Shortcut', 'Opens your GIFs from any program. Click, then press the keys.', '<button type="button" id="keys"></button>')
-    + row('Favorite new GIFs', 'GIFs you upload with ShareX become favorites by themselves.', toggle('autoFav'))
-    + row('What to paste', 'Just the GIF, or the link with the embed you designed.', seg('paste', [['file', 'GIF'], ['page', 'Embed']]))
-    + row('Moving GIFs', 'Automatic plays the small ones. Any GIF plays when you point at it.', seg('play', [['auto', 'Automatic'], ['hover', 'Pointed at'], ['all', 'All']]))
-    + row('Start with Windows', 'So the shortcut always works.', toggle('startup'))
-    + `<div class="row"><div><b>Your Perch</b><p>${esc(s.base || '')}</p></div><button type="button" class="btn quiet" id="sign-out">Sign out</button></div>`
-    + `<div class="row"><div><b>Version ${esc(s.version)}</b><p id="update"></p></div><button type="button" class="btn quiet" id="updater"></button></div>`
-    + `<button type="button" id="github">${GITHUB}Perch on GitHub</button>`;
-  paintSettings();
-}
-function paintSettings() {
-  for (const el of $$('.chips', form)) {
-    for (const b of $$('button', el)) b.setAttribute('aria-pressed', b.dataset.value === draft[el.dataset.name]);
-    slide(el);
-  }
-  for (const el of $$('.switch', form)) { el.ariaChecked = draft[el.dataset.name]; el.ariaLabel = $('b', el.parentElement).textContent; }
-  $('#keys').innerHTML = recording ? 'Press the keys…' : keycaps(draft.shortcut);
-  $('#keys').classList.toggle('on', recording);
-  $('#save').disabled = Object.keys(draft).every((k) => draft[k] === s.settings[k]);
-  const { state, version } = s.update;
-  $('#update').textContent = { checking: 'Looking for updates…', loading: `Downloading ${version}…`, ready: `${version} is ready. It installs by itself while you’re away.`, newest: 'You have the newest version.', failed: 'Couldn’t look for updates. Trying again later.', off: 'Running from source.', idle: 'Updates install by themselves.' }[state];
-  $('#updater').hidden = !['ready', 'newest', 'failed', 'idle'].includes(state);
-  $('#updater').textContent = state === 'ready' ? 'Restart now' : 'Check';
-}
-function stopRecording() {
-  if (!recording) return;
-  recording = false;
-  ask('recording', false);
-  paintSettings();
-}
-form.addEventListener('click', async (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.id !== 'keys') stopRecording();
-  if (b.id === 'keys') { if (recording) return stopRecording(); recording = true; ask('recording', true); $('#wrong').textContent = ''; }
-  else if (b.id === 'sign-out') { await attempt('signOut'); return; }
-  else if (b.id === 'updater') { ask(s.update.state === 'ready' ? 'install' : 'check'); return; }
-  else if (b.id === 'github') { ask('github'); return; }
-  else if (b.classList.contains('switch')) draft[b.dataset.name] = !draft[b.dataset.name];
-  else draft[b.parentElement.dataset.name] = b.dataset.value;
-  paintSettings();
-});
-addEventListener('keydown', (e) => {
-  if (!recording) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-  if (e.key === 'Escape') return stopRecording();
-  const keys = shortcutFrom(e);
-  if (keys) { draft.shortcut = keys; stopRecording(); }
-}, true);
-form.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try { await ask('save', draft); s.settings = { ...draft }; toast('Saved'); $('#wrong').textContent = ''; }
-  catch (err) { $('#wrong').textContent = err.message; }
-  paintSettings();
-});
-$('#back').addEventListener('click', () => go('pick'));
-
-/* ---------- Signing in ---------- */
-$('#close').addEventListener('click', () => ask('hide'));
-$('#sign-in').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const { address, password } = e.target;
-  const b = $('button', e.target);
-  b.disabled = true;
-  b.textContent = 'Signing in…';
-  $('#denied').textContent = '';
-  try {
-    await ask('signIn', { address: address.value, password: password.value });
-    password.value = '';
-  } catch (err) {
-    $('#denied').textContent = err.message;
-    password.select();
-  }
-  b.disabled = false;
-  b.textContent = 'Sign in';
-});
-
 /* ---------- Staying in step with the app ---------- */
-const NOTE = $('#note').textContent;
-function update(next) {
-  s = next;
-  dress();
-  $('#note').textContent = s.note || NOTE;
-  if (!s.signedIn) { tab = null; list = []; tiles.forEach((el) => el.remove()); tiles.clear(); go('gate'); }
-  else if (!page || page === 'gate') go('pick');
-  else if (page === 'pick') draw();
-  else paintSettings();
-}
-window.perch.on('state', update);
-window.perch.on('open', (to) => {
-  if (s.signedIn) go(to);
-  if (page !== 'pick') return;
+window.perch.on('state', (next) => { s = next; dress(s.look); draw(); });
+window.perch.on('open', () => {
   $('#search').value = '';
   open = 'fresh';
   scroll.scrollTop = 0;
@@ -381,7 +230,9 @@ window.perch.on('open', (to) => {
   $('#search').focus();
   if (!calm()) $('#pick').animate([{ opacity: 0.4, translate: '0 14px' }, { opacity: 1, translate: '0 0' }], { duration: 240, easing: OUT });
 });
-window.perch.on('hidden', () => { closeMenu(); stopRecording(); if (page === 'settings') go('pick'); move(); });
+window.perch.on('hidden', () => { closeMenu(); move(); });
 document.addEventListener('visibilitychange', move);
 fillIcons();
-update(s);
+dress(s.look);
+draw();
+$('#search').focus();
