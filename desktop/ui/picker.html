@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="content-security-policy" content="default-src 'self'; img-src 'self' https: http:; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Perch GIFs</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<section id="pick">
+  <header>
+    <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search" aria-label="Search by name" autocomplete="off" spellcheck="false"></label>
+    <button class="round" id="to-settings" title="Features" aria-label="Features"><span data-icon="sliders"></span></button>
+  </header>
+  <div class="chips" id="tabs" role="group" aria-label="Show"><i class="pill"></i>
+    <button data-tab="fav">Favorites</button><button data-tab="gif">GIFs</button><button data-tab="all">Everything</button>
+  </div>
+  <div id="scroll"><div id="grid" role="listbox" aria-label="Your files"></div><div id="empty" hidden></div></div>
+  <footer id="hint"></footer>
+</section>
+<div id="menu" role="menu" hidden></div>
+<div id="toast" role="status"></div>
+<script type="module" src="picker.js"></script>
+</body>
+</html>

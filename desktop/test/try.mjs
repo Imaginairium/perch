@@ -1,9 +1,9 @@
-/* Tries the whole app against a real server: signs in, shows GIFs, favorites a new one.
+/* Tries the whole app against a real server: signs in, shows the library, features and GIFs.
    On Windows it also presses the real shortcut in another window and checks that the link lands there.
      node test/try.mjs [path to Perch.exe]     pictures of each step go to test-shots/ */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -29,7 +29,7 @@ const start = (file, args, options) => { const p = spawn(file, args, { stdio: 'i
 const flags = windows ? [] : ['--no-sandbox', '--password-store=basic'];
 async function attach(port, title) {
   const browser = await until(`${title} answers`, () => chromium.connectOverCDP(`http://127.0.0.1:${port}`), 40000);
-  return until(`${title} window`, () => browser.contexts()[0].pages().find((p) => !p.isClosed() && !/^devtools/.test(p.url())));
+  return until(`${title} window`, () => browser.contexts()[0].pages().find((p) => /home\.html$|^data:/.test(p.url())));
 }
 /* A little moving picture: colored dots drifting around. */
 async function gif(w, h, hue, dots) {
@@ -58,63 +58,67 @@ try {
 
   const exe = process.argv[2];
   start(exe || electron, [...(exe ? [] : [here]), `--user-data-dir=${path.join(temp, 'app')}`, '--remote-debugging-port=9333', ...flags], { cwd: temp });
-  const page = await attach(9333, 'Perch');
+  const home = await attach(9333, 'Perch');
+  const browser = home.context();
   const problems = [];
-  page.setDefaultTimeout(10000);
-  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-  page.on('pageerror', (e) => problems.push(e.message));
-  look = async () => { console.log('page problems:', problems, '\npage text:', await page.evaluate(() => document.body.innerText), '\nstate:', JSON.stringify(await page.evaluate(() => window.perch.ask('state'))).slice(0, 900)); await page.screenshot({ path: path.join(shots, 'failed.png') }); };
-  const shot = async (name) => { await sleep(600); await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+  const mind = (p) => { p.setDefaultTimeout(10000); p.on('console', (m) => m.type() === 'error' && problems.push(m.text())); p.on('pageerror', (e) => problems.push(e.message)); return p; };
+  mind(home);
+  const state = async () => (await home.evaluate(() => window.perch.ask('state'))).ok;
+  look = async () => { console.log('page problems:', problems, '\npages:', browser.pages().map((p) => p.url()), '\npage text:', await home.evaluate(() => document.body.innerText), '\nstate:', JSON.stringify(await state()).slice(0, 900)); await home.screenshot({ path: path.join(shots, 'failed.png') }); };
+  const shot = async (p, name) => { await sleep(600); await p.screenshot({ path: path.join(shots, `${name}.png`) }); };
+  const other = (what, match) => until(what, () => browser.pages().find((p) => match.test(p.url())));
 
-  await page.waitForSelector('#gate:not([hidden])');
-  await shot('1-sign-in');
-  await page.fill('[name=address]', `localhost:${PORT}`);
-  await page.fill('[name=password]', 'not the password');
-  await page.click('#sign-in .btn');
-  await until('a wrong password is explained', async () => /isn't right/.test(await page.textContent('#denied')));
-  await page.fill('[name=password]', 'password1');
-  await page.click('#sign-in .btn');
-  await page.waitForSelector('#pick:not([hidden]) .tile.in');
-  assert.equal(await page.locator('.tile').count(), kinds.length);
-  await shot('2-gifs');
+  await home.waitForSelector('#gate:not([hidden])');
+  await shot(home, '1-sign-in');
+  await home.fill('[name=address]', `localhost:${PORT}`);
+  await home.fill('[name=password]', 'not the password');
+  await home.click('#sign-in .btn');
+  await until('a wrong password is explained', async () => /isn't right/.test(await home.textContent('#denied')));
+  await home.fill('[name=password]', 'password1');
+  await home.click('#sign-in .btn');
+  const site = mind(await other('the library opens', new RegExp(`^${base}/`)));
+  await site.waitForSelector('#app:not([hidden])');
+  await until('it shows the files', async () => await site.locator('#recent img').count() >= kinds.length);
+  await shot(site, '2-library');
+  await site.setInputFiles('#files-input', { name: 'from the app.gif', mimeType: 'image/gif', buffer: await gif(300, 200, 150, 3) });
+  const list = async () => (await fetch(`${base}/api/items`, { headers: { cookie } })).json();
+  const viaApp = await until('an upload in the library arrives', async () => (await list()).find((m) => m.name === 'from the app'));
+  assert.equal(viaApp.source, windows ? 'pc' : 'phone'); // only on Windows does the app say that it runs on Windows
+  assert.equal(viaApp.fav, false);
+  console.log('ok: library');
 
-  await page.click('[data-tab=fav]');
-  await page.waitForSelector('#fav-all');
-  await shot('3-no-favorites');
+  await home.click('[data-tab=features]');
+  await shot(home, '3-features');
+  assert.equal(await home.getAttribute('[data-name=autoFav]', 'aria-checked'), 'false');
+  await home.click('#keys');
+  await home.keyboard.press('Control+Alt+KeyP');
+  await home.click('[data-name=paste] [data-value=page]');
+  assert.equal((await state()).settings.paste, 'file', 'nothing changes before Save');
+  await home.click('#save');
+  await until('saved', async () => { const { settings: x } = await state(); return x.paste === 'page' && x.shortcut === 'Ctrl+Alt+P'; });
+  await home.click('[data-name=paste] [data-value=file]');
+  await home.click('[data-name=discord]');
+  await home.click('#save');
+  await until('it asks for the webhook', async () => /webhook/.test(await home.textContent('#wrong')));
+  await shot(home, '4-discord');
+  await home.click('#undo');
+
+  const folder = path.join(temp, 'clips');
+  mkdirSync(folder);
+  await home.evaluate((clipsFolder) => window.perch.ask('save', { clips: true, clipsFolder, paste: 'file', autoFav: true }), folder);
+  await sleep(50);
+  writeFileSync(path.join(folder, 'ace clutch.gif'), await gif(320, 180, 10, 4));
+  const clip = await until('a new clip uploads itself', async () => (await list()).find((m) => m.name === 'ace clutch'));
+  assert.equal(clip.source, 'pc');
+  await until('with automatic favorites on, it becomes one', async () => (await list()).find((m) => m.id === clip.id).fav);
+  await home.evaluate(() => window.perch.ask('save', { autoFav: false }));
   const fresh = await upload('brand new', await gif(320, 260, 300, 4));
-  await page.waitForSelector(`.tile[data-id="${fresh.id}"].faved`);
-  const { fav } = (await (await fetch(`${base}/api/items`, { headers: { cookie } })).json()).find((m) => m.id === fresh.id);
-  assert.equal(fav, true, 'a new GIF becomes a favorite on the server too');
-  console.log('ok: a new GIF became a favorite by itself');
-
-  await page.click('[data-tab=gif]');
-  await page.fill('#search', 'dance');
-  await until('search narrows it down', async () => await page.locator('.tile').count() === 1);
-  await page.click('.tile', { button: 'right' });
-  await page.click('[data-do=name]');
-  await page.fill('.rename', 'happy dance party');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('.tile[title="happy dance party"]');
-  await page.fill('#search', '');
-  await page.click('.tile >> nth=2', { button: 'right' });
-  await shot('4-menu');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowRight');
-  assert.equal(await page.locator('.tile[aria-selected=true]').count(), 1);
-
-  await page.click('#to-settings');
-  await shot('5-settings');
-  await page.click('#keys');
-  await page.keyboard.press('Control+Alt+KeyP');
-  await page.click('[data-name=paste] [data-value=page]');
-  assert.equal((await page.evaluate(() => window.perch.ask('state'))).ok.settings.paste, 'file', 'nothing changes before Save');
-  await page.click('#save');
-  await until('saved', async () => { const { settings: s } = (await page.evaluate(() => window.perch.ask('state'))).ok; return s.paste === 'page' && s.shortcut === 'Ctrl+Alt+P'; });
-  await page.click('[data-name=paste] [data-value=file]');
-  await page.click('#save');
-  await page.click('#back');
-  console.log('ok: settings');
+  await sleep(700);
+  assert.equal((await list()).find((m) => m.id === fresh.id).fav, false, 'with it off, a new GIF is left alone');
+  await until('the features page says what it did', async () => /ace clutch/.test(await home.textContent('#clips-status')));
+  await home.evaluate(() => document.querySelector('[data-feature=clips]').scrollIntoView({ block: 'center' }));
+  await shot(home, '5-clips');
+  console.log('ok: features');
 
   if (windows) {
     start(electron, [path.join(here, 'test/chat.cjs'), `--user-data-dir=${path.join(temp, 'chat')}`, '--remote-debugging-port=9334']);
@@ -129,7 +133,13 @@ try {
     await screen('6-chat');
     // Ctrl+Alt+P, for real, while the chat has the keyboard
     press([[0x11, 0x1d, 0], [0x12, 0x38, 0], [0x50, 0x19, 0], [0x50, 0x19, 2], [0x12, 0x38, 2], [0x11, 0x1d, 2]]);
-    await until('the picker opens over the chat', () => page.evaluate(() => document.hasFocus() && !document.hidden));
+    const picker = mind(await other('the picker opens', /picker\.html$/));
+    await until('it has the keyboard', () => picker.evaluate(() => document.hasFocus() && !document.hidden));
+    await picker.waitForSelector('.tile.in');
+    await picker.click('[data-tab=gif]');
+    await picker.fill('#search', 'dance');
+    await until('search narrows it down', async () => await picker.locator('.tile').count() === 1);
+    await picker.fill('#search', '');
     await sleep(700);
     await screen('7-picker-over-chat');
     press([[0x0d, 0x1c, 0], [0x0d, 0x1c, 2]]);

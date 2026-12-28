@@ -1,13 +1,18 @@
 {
   "name": "perch",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "description": "A small self-hosted home for images, GIFs and videos, with ShareX uploads.",
   "license": "MIT",
   "homepage": "https://github.com/Imaginairium/perch",
-  "repository": { "type": "git", "url": "git+https://github.com/Imaginairium/perch.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Imaginairium/perch.git"
+  },
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",

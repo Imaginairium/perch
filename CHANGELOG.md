@@ -1,6 +1,10 @@
 # What's new
 
-Versions of the server and site. The iPhone app has [its own list](ios/CHANGELOG.md).
+Versions of the server and site. The [iPhone](ios/CHANGELOG.md) and [Windows](desktop/CHANGELOG.md) apps have their own lists.
+
+## 0.10.1
+
+- Uploads from the Windows app are filed under PC, not iPhone.
 
 ## 0.10.0
 

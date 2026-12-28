@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 const QUIET = 7e4; // Perch says something every 25 seconds, so this long without a word means the line is dead
 const isHome = (host) => !host.includes('.') || /\.(local|lan|home|internal)$/i.test(host)
   || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(\.\d+)+$/.test(host);
+export const isPublic = (address) => { const u = new URL(address); return u.protocol === 'https:' && !isHome(u.hostname); };
 const problem = (message, code) => Object.assign(new Error(message), { code });
 
 /* What someone typed, as the addresses worth trying. */
@@ -162,6 +163,18 @@ export class Perch extends EventEmitter {
     this.tag = null;
     this.emit('change');
     return item;
+  }
+
+  /* Sends a file. Node's own fetch reads it from the disk bit by bit, so a long clip doesn't fill the memory. */
+  async upload(blob, name, id) {
+    const form = new FormData();
+    form.append('file', blob, name);
+    const res = await fetch(`${this.base}/api/upload`, { method: 'POST', redirect: 'error', body: form, headers: { authorization: `Bearer ${this.token}`, 'x-upload-id': id, 'user-agent': 'Perch (Windows)' } })
+      .catch(() => { throw problem('Can’t reach your Perch.'); });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok || !answer.item) throw Object.assign(new Error(answer.error || 'Perch didn’t answer as expected.'), { status: res.status });
+    if (answer.item.source === 'phone') await this.edit(answer.item.id, { source: 'pc' }).catch(() => {}); // servers before 0.10.1 take every app for a phone
+    return answer;
   }
 
   /* The link to paste. Videos always use their page, which is what Discord can play. */

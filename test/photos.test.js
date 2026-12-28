@@ -194,6 +194,7 @@ test('uploads from the phone and the PC can be told apart', async () => {
   const upload = async (headers) => (await (await fetch(`${site}/api/upload`, { method: 'POST', headers, body: form() })).json()).item;
   const app = await upload({ authorization: `Bearer ${token}` });
   assert.equal(app.source, 'phone');
+  assert.equal((await upload({ authorization: `Bearer ${token}`, 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Electron/45' })).source, 'pc'); // the Windows app
   const login = await fetch(`${site}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"correct horse"}' });
   const cookie = login.headers.get('set-cookie').split(';')[0];
   assert.equal((await upload({ cookie, 'x-perch': '1', 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })).source, 'pc');

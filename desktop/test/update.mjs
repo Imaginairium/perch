@@ -26,7 +26,7 @@ createServer((req, res) => { // the list in one place and the installer in anoth
 writeFileSync(path.join(path.dirname(exe), 'resources/app-update.yml'), `provider: generic\nurl: http://localhost:${PORT}/list\nupdaterCacheDirName: perch-desktop-updater\n`);
 
 spawn(exe, ['--remote-debugging-port=9335'], { stdio: 'inherit' });
-const page = await until('the app opens', async () => (await chromium.connectOverCDP('http://127.0.0.1:9335')).contexts()[0].pages()[0], 40000);
+const page = await until('the app opens', async () => (await chromium.connectOverCDP('http://127.0.0.1:9335')).contexts()[0].pages().find((p) => /home\.html$/.test(p.url())), 40000);
 const ask = (what) => page.evaluate((w) => window.perch.ask(w), what);
 await until('the update is downloaded', async () => { const { update } = (await ask('state')).ok; console.log(update); return update.state === 'ready' && update.version === version; }, 60000);
 ask('install').catch(() => {});
